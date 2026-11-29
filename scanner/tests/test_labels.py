@@ -1,19 +1,38 @@
+
 import json
 from pathlib import Path
 
 from scanner.scan import scan_database
 
 LABELS = Path(__file__).resolve().parents[2] / "data" / "labels.json"
-DETECTED = {"EMAIL", "PHONE", "PAN", "AADHAAR", "CREDIT_CARD", "IP_ADDRESS", "DATE_OF_BIRTH"}
+
+DETECTED = {
+    "EMAIL",
+    "PHONE",
+    "PAN",
+    "AADHAAR",
+    "CREDIT_CARD",
+    "IP_ADDRESS",
+    "DATE_OF_BIRTH",
+    "NAME",
+    "ADDRESS",
+}
 
 
 def _expected() -> set[tuple[str, str]]:
     labels = json.loads(LABELS.read_text(encoding="utf-8"))
-    return {(col, cat) for col, cat in labels.items() if cat in DETECTED}
+    return {
+        (column, category)
+        for column, category in labels.items()
+        if category in DETECTED
+    }
 
 
 def _found(db) -> set[tuple[str, str]]:
-    return {(f"{f.table}.{f.column}", f.category) for f in scan_database(db)}
+    return {
+        (f"{f.table}.{f.column}", f.category)
+        for f in scan_database(db)
+    }
 
 
 def test_scanner_finds_every_labeled_column(db):

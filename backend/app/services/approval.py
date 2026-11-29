@@ -62,7 +62,10 @@ def process_approval(request_id: str, approval_data, reviewer):
     }
 
     try:
-        save_approval(request_id, approval_record)
+        saved = save_approval(request_id, approval_record)
+
+        if not saved:
+         return None, "This request has already been reviewed"
 
         persisted = get_persisted_approval(request_id)
 

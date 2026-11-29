@@ -9,9 +9,7 @@ from app.services.dsr_engine import (
     requests_store,
     get_request_by_id,
 )
-
 from app.services.audit_logger import record_audit_event
-
 from app.services.persistence import (
     save_deletion_plan,
     get_deletion_plan as get_persisted_deletion_plan,
@@ -20,28 +18,38 @@ from app.services.persistence import (
 
 
 # ==========================================
-# BACKEND LATEST CONFIGURATION
+# PROJECT CONFIGURATION
 # ==========================================
 
-LATEST_BACKEND = Path(__file__).resolve().parents[3] / "Backend_latest"
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
-if str(LATEST_BACKEND) not in sys.path:
-    sys.path.insert(0, str(LATEST_BACKEND))
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-load_dotenv(LATEST_BACKEND / ".env", override=True)
+# Load root .env without overwriting existing environment variables.
+load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
+# ==========================================
+# CONNECTORS AND SCANNER
+# ==========================================
+
+# Root-level read-only scanner connectors.
 from connectors.config import PostgresConfig
 from connectors.postgres import PostgresConnector
-from connectors.executor import connect_executor
-from connectors.dependency import expand_deletion_records
 
 from scanner.scan import scan_database
 from scanner.locate import locate_subject
 
+# Backend deletion executor and dependency expansion.
+from app.connectors.executor import connect_executor
+from app.connectors.dependency import expand_deletion_records
 
-# Temporary cache.
-# PostgreSQL stores the permanent deletion previews.
+
+# ==========================================
+# TEMPORARY CACHE AND SAFETY LIMITS
+# ==========================================
+
 deletion_plans_store = {}
 
 MAX_DIRECT_KEYS = 5000
@@ -55,17 +63,15 @@ def generate_deletion_plan(request_id: str):
     """
     Generate a dependency-aware deletion preview.
 
-    This function:
-    1. Retrieves the DSR request.
-    2. Scans the synthetic database using read-only access.
-    3. Locates matching PII records.
-    4. Expands foreign-key dependencies.
-    5. Saves the preview in PostgreSQL.
+    1. Retrieve the DSR request.
+    2. Scan the source database using read-only access.
+    3. Locate matching PII records.
+    4. Expand foreign-key dependencies.
+    5. Persist the preview.
 
-    No permanent deletion occurs here.
+    This function does not permanently delete records.
     """
 
-    # Step 1: Retrieve request from PostgreSQL.
     request_record = get_request_by_id(request_id)
 
     if request_record is None:
@@ -80,12 +86,10 @@ def generate_deletion_plan(request_id: str):
     direct_records = []
 
     try:
-
         # ======================================
-        # STEP 2: LOCATE DIRECT MATCHES
+        # STEP 1: LOCATE DIRECT MATCHES
         # ======================================
 
-        # Use the read-only database account.
         with PostgresConnector(PostgresConfig.from_env()) as db:
 
             findings = scan_database(db)
@@ -116,7 +120,7 @@ def generate_deletion_plan(request_id: str):
                     })
 
         # ======================================
-        # STEP 3: REMOVE DUPLICATE REFERENCES
+        # STEP 2: REMOVE DUPLICATE REFERENCES
         # ======================================
 
         unique_records = {}
@@ -142,7 +146,7 @@ def generate_deletion_plan(request_id: str):
             )
 
         # ======================================
-        # STEP 4: CHECK SCANNER SAFETY LIMIT
+        # STEP 3: CHECK SCANNER SAFETY LIMIT
         # ======================================
 
         if any(
@@ -155,24 +159,20 @@ def generate_deletion_plan(request_id: str):
             )
 
         # ======================================
-        # STEP 5: EXPAND FK DEPENDENCIES
+        # STEP 4: EXPAND FK DEPENDENCIES
         # ======================================
 
-        # The executor account only has restricted
-        # key-reading and DELETE permissions.
-        # No permanent deletion is performed here.
+        # The executor performs restricted SELECT operations
+        # during dependency discovery. No DELETE occurs here.
 
         conn = connect_executor()
 
         try:
-
             expanded_records = expand_deletion_records(
                 conn,
                 direct_records,
             )
-
         finally:
-
             conn.rollback()
             conn.close()
 
@@ -182,7 +182,7 @@ def generate_deletion_plan(request_id: str):
             )
 
         # ======================================
-        # STEP 6: BUILD DELETION PREVIEW
+        # STEP 5: BUILD DELETION PREVIEW
         # ======================================
 
         preview_records = []
@@ -214,36 +214,30 @@ def generate_deletion_plan(request_id: str):
         }
 
         # ======================================
-        # STEP 7: SAVE PREVIEW TO POSTGRESQL
+        # STEP 6: SAVE PREVIEW
         # ======================================
-
-        # PostgreSQL save happens before updating
-        # the temporary cache.
 
         save_deletion_plan(
             request_id,
             deletion_plan,
         )
 
-        # Refresh temporary cache.
         deletion_plans_store[request_id] = deletion_plan
 
         # ======================================
-        # STEP 8: UPDATE REQUEST STATUS
+        # STEP 7: UPDATE REQUEST STATUS
         # ======================================
 
-        # Persist the status change.
         update_request_status(
             request_id,
             "located",
         )
 
-        # Update local request cache.
         request_record["status"] = "located"
         requests_store[request_id] = request_record
 
         # ======================================
-        # STEP 9: AUDIT LOGGING
+        # STEP 8: AUDIT LOGGING
         # ======================================
 
         record_audit_event(
@@ -261,7 +255,7 @@ def generate_deletion_plan(request_id: str):
             action="DELETION_PREVIEW_CREATED",
             actor="deletion-service",
             details=(
-                f"Dependency-aware preview contains "
+                "Dependency-aware preview contains "
                 f"{len(preview_records)} record references"
             ),
         )
@@ -269,11 +263,9 @@ def generate_deletion_plan(request_id: str):
         return deletion_plan, None
 
     except (ValueError, RuntimeError) as error:
-
         return None, str(error)
 
     except PostgresError:
-
         return None, (
             "A PostgreSQL operation failed while generating the preview"
         )
@@ -285,10 +277,9 @@ def generate_deletion_plan(request_id: str):
 
 def get_deletion_plan(request_id: str):
     """
-    Retrieve a deletion preview from PostgreSQL.
+    Retrieve a persisted deletion preview.
 
-    This allows the preview to remain available
-    after a FastAPI restart.
+    PostgreSQL remains the permanent source of preview data.
     """
 
     persisted_record = get_persisted_deletion_plan(request_id)
@@ -302,7 +293,6 @@ def get_deletion_plan(request_id: str):
     if deletion_plan is None:
         return None
 
-    # Refresh temporary cache.
     deletion_plans_store[request_id] = deletion_plan
 
     return deletion_plan

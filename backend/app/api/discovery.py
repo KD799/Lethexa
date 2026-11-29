@@ -12,15 +12,19 @@ from psycopg import Error as PostgresError
 from app.core.security import require_admin
 from app.services.s3_pii_scanner import detect_pii
 from app.connectors.s3_connector import S3Connector
+from connectors.config import PostgresConfig
+from connectors.postgres import PostgresConnector
+from scanner.scan import scan_database
+from scanner.locate import locate_subject
 
+# Connect to the existing scanner modules in the project root.
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
-# Connect to the scanner repository
-LATEST_BACKEND = Path(__file__).resolve().parents[3] / "Backend_latest"
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-if str(LATEST_BACKEND) not in sys.path:
-    sys.path.insert(0, str(LATEST_BACKEND))
-
-load_dotenv(LATEST_BACKEND / ".env")
+# Load the source database configuration.
+load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 from connectors.config import PostgresConfig
 from connectors.postgres import PostgresConnector

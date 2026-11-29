@@ -136,7 +136,7 @@ class DatasetTests(unittest.TestCase):
                     if label in DETECTABLE:
                         self.assertIn(label, found)
                     else:
-                        self.assertEqual(found, set())
+                         self.assertEqual(found, set())
 
     def test_lookalike_columns_are_not_flagged(self):
         """tracking_number and payment_ref look like Aadhaar / card numbers but are not PII."""

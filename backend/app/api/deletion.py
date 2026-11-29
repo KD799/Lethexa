@@ -60,10 +60,13 @@ def run_deletion(
     if dry_run is not True:
         raise HTTPException(
             status_code=400,
-            detail="Use the permanent deletion endpoint for permanent deletion.",
+            detail="Only dry-run execution is currently permitted.",
         )
 
-    result, error = execute_deletion(request_id, dry_run=True)
+    result, error = execute_deletion(
+        request_id=request_id,
+        dry_run=True,
+    )
 
     if error:
         raise HTTPException(status_code=400, detail=error)
@@ -80,24 +83,14 @@ def run_permanent_deletion(
     confirm_permanent: bool = False,
     current_user=Depends(require_admin),
 ):
-    if confirm_permanent is not True:
-        raise HTTPException(
-            status_code=400,
-            detail="Explicit permanent deletion confirmation is required.",
-        )
-
-    result, error = execute_deletion(
-        request_id=request_id,
-        dry_run=False,
+    raise HTTPException(
+        status_code=503,
+        detail=(
+            "Permanent deletion is temporarily disabled. "
+            "Execution recovery and audit consistency "
+            "must be implemented first."
+        ),
     )
-
-    if error:
-        raise HTTPException(status_code=400, detail=error)
-
-    return {
-        "message": "Permanent deletion completed",
-        "data": result,
-    }
 
 
 @router.get("/{request_id}/execution")
