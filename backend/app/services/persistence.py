@@ -1,11 +1,17 @@
 
+import hashlib
 import json
+from datetime import datetime, timezone
 from uuid import UUID
-from datetime import datetime
+
 from psycopg.types.json import Jsonb
 
 from app.database import get_app_connection
 
+
+# ==========================================
+# SHARED HELPERS
+# ==========================================
 
 def _uuid(value):
     """Normalize an identifier into a PostgreSQL UUID."""
@@ -45,8 +51,13 @@ def _execute(query, params=()):
 def save_request(request_id, record):
     query = """
         INSERT INTO dsr_requests (
-            request_id, full_name, email,
-            request_type, status, created_at, request_data
+            request_id,
+            full_name,
+            email,
+            request_type,
+            status,
+            created_at,
+            request_data
         )
         VALUES (%s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (request_id)
@@ -98,7 +109,10 @@ def update_request_status(request_id, status):
 def save_verification(request_id, record):
     query = """
         INSERT INTO dsr_verifications (
-            request_id, status, verification_data, updated_at
+            request_id,
+            status,
+            verification_data,
+            updated_at
         )
         VALUES (%s, %s, %s, NOW())
         ON CONFLICT (request_id)
@@ -133,7 +147,9 @@ def get_verification(request_id):
 def save_deletion_plan(request_id, plan):
     query = """
         INSERT INTO dsr_deletion_plans (
-            request_id, status, plan_data
+            request_id,
+            status,
+            plan_data
         )
         VALUES (%s, %s, %s)
         ON CONFLICT (request_id)
@@ -166,29 +182,37 @@ def get_deletion_plan(request_id):
 # ==========================================
 
 def save_approval(request_id, approval):
+    """
+    Save an administrator decision exactly once.
+
+    Returns True if inserted.
+    Returns False if an approval already exists.
+
+    Existing decisions are never overwritten.
+    """
     query = """
         INSERT INTO dsr_approvals (
-            request_id, decision, reviewer_id,
-            reviewer_role, approval_data, reviewed_at
+            request_id,
+            decision,
+            reviewer_id,
+            reviewer_role,
+            approval_data,
+            reviewed_at
         )
         VALUES (%s, %s, %s, %s, %s, %s)
-        ON CONFLICT (request_id)
-        DO UPDATE SET
-            decision = EXCLUDED.decision,
-            reviewer_id = EXCLUDED.reviewer_id,
-            reviewer_role = EXCLUDED.reviewer_role,
-            approval_data = EXCLUDED.approval_data,
-            reviewed_at = EXCLUDED.reviewed_at;
+        ON CONFLICT (request_id) DO NOTHING;
     """
 
-    return _execute(query, (
+    affected_rows = _execute(query, (
         _uuid(request_id),
-        approval.get("decision", "pending"),
-        approval.get("reviewer_id", "unknown"),
+        approval.get("decision"),
+        approval.get("reviewer_id"),
         approval.get("reviewer_role"),
         _json(approval),
         approval.get("reviewed_at"),
     ))
+
+    return affected_rows == 1
 
 
 def get_approval(request_id):
@@ -209,6 +233,7 @@ def get_approval(request_id):
 def save_execution_once(request_id, execution):
     """
     Allow one successful dry-run followed by one permanent execution.
+
     Prevent duplicate dry-runs and duplicate permanent executions.
     """
 
@@ -227,7 +252,13 @@ def save_execution_once(request_id, execution):
     status = execution.get("status")
     dry_run = execution.get("dry_run")
 
-    if status not in ("dry_run_rolled_back", "permanently_deleted"):
+    if status not in (
+        "dry_run_rolled_back",
+        "permanently_deleted",
+    ):
+        return False
+
+    if not isinstance(dry_run, bool):
         return False
 
     if dry_run is not (status == "dry_run_rolled_back"):
@@ -243,7 +274,7 @@ def save_execution_once(request_id, execution):
     with get_app_connection() as conn:
         with conn.cursor() as cursor:
 
-            # Lock the parent request to prevent concurrent executions.
+            # Serialize execution attempts for this request.
             cursor.execute(
                 """
                 SELECT request_id
@@ -319,35 +350,108 @@ def get_execution(request_id):
 # 6. AUDIT EVENTS
 # ==========================================
 
-def save_audit_event(event):
-    query = """
-        INSERT INTO dsr_audit_events (
-            event_id,
-            request_id,
-            action,
-            actor,
-            details,
-            event_timestamp,
-            previous_hash,
-            event_hash
-        )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        ON CONFLICT (event_id) DO NOTHING;
+def append_audit_event(event):
+    """
+    Append an audit event atomically.
+
+    A PostgreSQL transaction-level advisory lock serializes
+    all audit writers.
+
+    The previous hash, timestamp, new hash and INSERT are
+    handled within the same transaction.
     """
 
-    return _execute(query, (
-        _uuid(event["event_id"]),
-        _uuid(event["request_id"]),
-        event["action"],
-        event.get("actor"),
-        _json(event.get("details", {})),
-        event.get("timestamp"),
-        event.get("previous_hash"),
-        event["event_hash"],
-    ))
+    with get_app_connection() as conn:
+        with conn.cursor() as cursor:
+
+            # Serialize all audit-chain writers.
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(%s, %s);",
+                (1946242130, 1413829460),
+            )
+
+            # Retrieve the latest event in sequence order.
+            cursor.execute(
+                """
+                SELECT event_hash
+                FROM dsr_audit_events
+                ORDER BY event_sequence DESC
+                LIMIT 1;
+                """
+            )
+
+            previous_event = cursor.fetchone()
+
+            previous_hash = (
+                previous_event["event_hash"]
+                if previous_event
+                else "GENESIS"
+            )
+
+            # Generate the timestamp inside the locked transaction.
+            event["timestamp"] = datetime.now(
+                timezone.utc
+            ).isoformat()
+
+            event["previous_hash"] = previous_hash
+
+            # Calculate the SHA-256 hash.
+            event_string = json.dumps(
+                event,
+                sort_keys=True,
+                separators=(",", ":"),
+                default=str,
+            )
+
+            event_hash = hashlib.sha256(
+                event_string.encode("utf-8")
+            ).hexdigest()
+
+            event["event_hash"] = event_hash
+
+            # Persist the event before releasing the transaction lock.
+            cursor.execute(
+                """
+                INSERT INTO dsr_audit_events (
+                    event_id,
+                    request_id,
+                    action,
+                    actor,
+                    details,
+                    event_timestamp,
+                    previous_hash,
+                    event_hash
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
+                """,
+                (
+                    _uuid(event["event_id"]),
+                    _uuid(event["request_id"]),
+                    event["action"],
+                    event.get("actor"),
+                    _json(event.get("details", "")),
+                    event["timestamp"],
+                    event["previous_hash"],
+                    event["event_hash"],
+                ),
+            )
+
+    return event
+
+
+def save_audit_event(event):
+    """
+    Backward-compatible alias.
+
+    Existing callers can continue using save_audit_event().
+    """
+    return append_audit_event(event)
 
 
 def get_persisted_audit_events(request_id=None):
+    """
+    Retrieve audit events in their immutable sequence order.
+    """
 
     if request_id is not None:
         return _fetch_all(
@@ -355,7 +459,7 @@ def get_persisted_audit_events(request_id=None):
             SELECT *
             FROM dsr_audit_events
             WHERE request_id = %s
-            ORDER BY event_timestamp ASC, event_id ASC;
+            ORDER BY event_sequence ASC;
             """,
             (_uuid(request_id),),
         )
@@ -364,12 +468,18 @@ def get_persisted_audit_events(request_id=None):
         """
         SELECT *
         FROM dsr_audit_events
-        ORDER BY event_timestamp ASC, event_id ASC;
+        ORDER BY event_sequence ASC;
         """
     )
 
+
+# ==========================================
+# 7. VERIFICATION ATTEMPTS
+# ==========================================
+
 def record_verification_attempt(request_id: str):
     """Increment OTP attempts and return the updated verification record."""
+
     record = get_verification(request_id)
 
     if not record or record.get("status") != "pending":
@@ -394,13 +504,13 @@ def record_verification_attempt(request_id: str):
     return get_verification(request_id)
 
 
-
 def set_verification_status(
     request_id: str,
     status: str,
     verification_data: dict | None = None,
 ):
     """Update verification status and optionally its stored data."""
+
     record = get_verification(request_id)
 
     if not record:
@@ -411,7 +521,6 @@ def set_verification_status(
     if verification_data is not None:
         current_data = verification_data
 
-    # Ensure the requested status cannot be overwritten by old JSON data.
     updated_record = {
         **current_data,
         "status": status,
