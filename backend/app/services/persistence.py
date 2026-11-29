@@ -350,27 +350,17 @@ def get_execution(request_id):
 # 6. AUDIT EVENTS
 # ==========================================
 
-def append_audit_event(event):
+def append_audit_event(event, conn=None):
     """
-    Append an audit event atomically.
-
-    A PostgreSQL transaction-level advisory lock serializes
-    all audit writers.
-
-    The previous hash, timestamp, new hash and INSERT are
-    handled within the same transaction.
+    Append an event to the existing hash chain.
+    If conn is supplied, the caller owns the transaction.
     """
-
-    with get_app_connection() as conn:
-        with conn.cursor() as cursor:
-
-            # Serialize all audit-chain writers.
+    def _write(connection):
+        with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT pg_advisory_xact_lock(%s, %s);",
                 (1946242130, 1413829460),
             )
-
-            # Retrieve the latest event in sequence order.
             cursor.execute(
                 """
                 SELECT event_hash
@@ -379,64 +369,46 @@ def append_audit_event(event):
                 LIMIT 1;
                 """
             )
-
             previous_event = cursor.fetchone()
+            previous_hash = previous_event["event_hash"] if previous_event else "GENESIS"
 
-            previous_hash = (
-                previous_event["event_hash"]
-                if previous_event
-                else "GENESIS"
-            )
-
-            # Generate the timestamp inside the locked transaction.
-            event["timestamp"] = datetime.now(
-                timezone.utc
-            ).isoformat()
-
+            event["timestamp"] = datetime.now(timezone.utc).isoformat()
             event["previous_hash"] = previous_hash
-
-            # Calculate the SHA-256 hash.
             event_string = json.dumps(
-                event,
-                sort_keys=True,
-                separators=(",", ":"),
-                default=str,
+                event, sort_keys=True, separators=(",", ":"), default=str
             )
-
-            event_hash = hashlib.sha256(
-                event_string.encode("utf-8")
-            ).hexdigest()
-
+            event_hash = hashlib.sha256(event_string.encode("utf-8")).hexdigest()
             event["event_hash"] = event_hash
 
-            # Persist the event before releasing the transaction lock.
+            request_id = event.get("request_id")
+            normalized_request_id = _uuid(request_id) if request_id else None
+
             cursor.execute(
                 """
                 INSERT INTO dsr_audit_events (
-                    event_id,
-                    request_id,
-                    action,
-                    actor,
-                    details,
-                    event_timestamp,
-                    previous_hash,
-                    event_hash
+                    event_id, request_id, action, actor, details,
+                    event_timestamp, previous_hash, event_hash
                 )
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
                 """,
                 (
                     _uuid(event["event_id"]),
-                    _uuid(event["request_id"]),
+                    normalized_request_id,
                     event["action"],
                     event.get("actor"),
-                    _json(event.get("details", "")),
+                    _json(event.get("details", {})),
                     event["timestamp"],
                     event["previous_hash"],
                     event["event_hash"],
                 ),
             )
+        return event
 
-    return event
+    if conn is not None:
+        return _write(conn)
+
+    with get_app_connection() as owned_conn:
+        return _write(owned_conn)
 
 
 def save_audit_event(event):

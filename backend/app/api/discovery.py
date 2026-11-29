@@ -3,7 +3,9 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 from urllib.parse import urlparse
+from dataclasses import asdict
 import sys
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -12,25 +14,18 @@ from psycopg import Error as PostgresError
 from app.core.security import require_admin
 from app.services.s3_pii_scanner import detect_pii
 from app.connectors.s3_connector import S3Connector
-from connectors.config import PostgresConfig
-from connectors.postgres import PostgresConnector
-from scanner.scan import scan_database
-from scanner.locate import locate_subject
 
-# Connect to the existing scanner modules in the project root.
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-# Load the source database configuration.
 load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 from connectors.config import PostgresConfig
 from connectors.postgres import PostgresConnector
 from scanner.scan import scan_database
 from scanner.locate import locate_subject
-
 
 router = APIRouter(
     prefix="/discovery",
@@ -50,10 +45,8 @@ class S3ScanRequest(BaseModel):
     @classmethod
     def validate_bucket_name(cls, value):
         value = value.strip()
-
         if not value or any(char.isspace() for char in value):
             raise ValueError("Invalid bucket name")
-
         return value
 
     @field_validator("endpoint_url")
@@ -71,7 +64,9 @@ class S3ScanRequest(BaseModel):
             raise ValueError("Invalid endpoint URL")
 
         if parsed.username or parsed.password:
-            raise ValueError("Credentials must not be embedded in endpoint URLs")
+            raise ValueError(
+                "Credentials must not be embedded in endpoint URLs"
+            )
 
         return value
 
@@ -84,10 +79,8 @@ class LocateRequest(BaseModel):
     @classmethod
     def validate_identifier(cls, value):
         value = value.strip()
-
         if not value:
             raise ValueError("Identifier cannot be empty")
-
         return value
 
     @field_validator("category")
@@ -95,13 +88,8 @@ class LocateRequest(BaseModel):
     def validate_category(cls, value):
         if value is None:
             return value
-
         value = value.strip().upper()
-
-        if not value:
-            return None
-
-        return value
+        return value or None
 
 
 @router.post("/scan")
@@ -123,23 +111,17 @@ def scan_s3_bucket(
     request: S3ScanRequest,
     current_user=Depends(require_admin),
 ):
-    connector = S3Connector(
-        endpoint_url=request.endpoint_url
-    )
+    connector = S3Connector(endpoint_url=request.endpoint_url)
 
     try:
         files = connector.list_files(request.bucket_name)
-
-    except ValueError as error:
+    except ValueError:
         raise HTTPException(
             status_code=400,
-            detail=str(error),
+            detail="Unable to list files in the requested bucket.",
         )
 
-    supported_extensions = (
-        ".txt", ".csv", ".json", ".log"
-    )
-
+    supported_extensions = (".txt", ".csv", ".json", ".log")
     scan_results = []
 
     for file in files:
@@ -158,7 +140,6 @@ def scan_s3_bucket(
                 request.bucket_name,
                 file_name,
             )
-
             result = detect_pii(content)
 
             scan_results.append({
@@ -194,6 +175,90 @@ def scan_s3_bucket(
         "files_with_pii": files_with_pii,
         "results": scan_results,
     }
+
+
+@router.post("/database-scan")
+def scan_source_database(
+    current_user=Depends(require_admin),
+):
+    start_time = time.perf_counter()
+
+    try:
+        config = PostgresConfig.from_env()
+
+        with PostgresConnector(config) as db:
+            connection_check = db.test_connection()
+
+            if not connection_check.ok:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Source database connection failed.",
+                )
+
+            if not connection_check.read_only_verified:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Read-only access could not be verified.",
+                )
+
+            schema = db.get_schema()
+
+            findings = scan_database(
+                db,
+                schema=schema,
+                sample_size=100,
+            )
+
+            tables_scanned = len(schema.tables)
+            columns_scanned = sum(
+                len(table.columns) for table in schema.tables
+            )
+
+            flagged_columns = len({
+                (finding.table, finding.column)
+                for finding in findings
+            })
+
+            return {
+                "module": "LETHEXA PostgreSQL Discovery",
+                "scan_status": "completed",
+                "schema": "public",
+                "read_only_verified": True,
+                "tables_scanned": tables_scanned,
+                "columns_scanned": columns_scanned,
+                "findings_count": len(findings),
+                "flagged_columns_count": flagged_columns,
+                "sample_size": 100,
+                "duration_seconds": round(
+                    time.perf_counter() - start_time, 2
+                ),
+                "findings": [
+                    asdict(finding) for finding in findings
+                ],
+            }
+
+    except HTTPException:
+        raise
+
+    except PostgresError as error:
+        print(
+            f"DISCOVERY DATABASE ERROR: {type(error).__name__}: {error}",
+            flush=True,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="PostgreSQL discovery scan failed.",
+        )
+
+    except (KeyError, ValueError) as error:
+        print(
+            f"DISCOVERY CONFIGURATION ERROR: {type(error).__name__}: {error}",
+            flush=True,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Source database configuration or scan is invalid.",
+        )
 
 
 @router.post("/locate")
@@ -232,10 +297,10 @@ def locate_pii_subject(
                 ],
             }
 
-    except ValueError as error:
+    except ValueError:
         raise HTTPException(
             status_code=422,
-            detail=str(error),
+            detail="Invalid subject locator request.",
         )
 
     except PostgresError:

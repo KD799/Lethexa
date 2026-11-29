@@ -1,4 +1,4 @@
-
+﻿
 from fastapi import FastAPI, HTTPException
 
 from app.database import get_app_connection
@@ -10,6 +10,7 @@ from app.api.deletion import router as deletion_router
 from app.api.audit import router as audit_router
 from app.api.reports import router as reports_router
 from app.api.discovery import router as discovery_router
+from app.api.finding_reviews import router as finding_reviews_router
 from app.api.auth import router as auth_router
 
 
@@ -68,4 +69,5 @@ app.include_router(approvals_router)
 app.include_router(audit_router)
 app.include_router(reports_router)
 app.include_router(discovery_router)
+app.include_router(finding_reviews_router)
 app.include_router(auth_router)

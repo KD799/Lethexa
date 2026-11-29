@@ -3,3 +3,8 @@ __pycache__/
 *.pyc
 .env
 data_map.json
+
+# LETHEXA local backups and temporary files
+backups/
+*.pre-auth-backup
+*.pre-discovery-backup

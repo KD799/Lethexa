@@ -67,28 +67,420 @@ function Stat({icon:Icon,label,value,delta,trend,iconColor}:{icon:typeof Databas
 function ActivityRow({icon:Icon,name,detail,time,status}:{icon:typeof Database;name:string;detail:string;time:string;status:string}) { return <div className="activity-row"><div className="row-icon"><Icon size={16}/></div><div className="activity-name"><strong>{name}</strong><small>{detail}</small></div><div className="activity-time">{time}</div><Badge tone="green">{status}</Badge></div> }
 function CellElement({children}:{children:React.ReactNode}) { return <td>{children}</td> }
 
-function DataMap({ search, setSearch }: { search: string; setSearch: (s: string) => void }) {
-  const [category, setCategory] = useState("All categories")
-  const [sort, setSort] = useState("confidence-desc")
-  const sortLabels: Record<string, string> = { "confidence-desc": "Confidence · High to Low", "confidence-asc": "Confidence · Low to High", "category-asc": "PII Category · A to Z", "category-desc": "PII Category · Z to A", "source-asc": "Data Source · A to Z", "source-desc": "Data Source · Z to A", "date-desc": "Discovery Date · Newest First", "date-asc": "Discovery Date · Oldest First", "clear": "Clear Sorting" }
+
+type DatabaseFinding = {
+  table: string;
+  column: string;
+  category: string;
+  confidence: number;
+  reason: string;
+  sample_size: number;
+  matched_count: number;
+};
+
+type DatabaseScanResult = {
+  module: string;
+  scan_status: string;
+  schema: string;
+  read_only_verified: boolean;
+  tables_scanned: number;
+  columns_scanned: number;
+  findings_count: number;
+  flagged_columns_count: number;
+  sample_size: number;
+  duration_seconds: number;
+  findings: DatabaseFinding[];
+};
+
+function DataMap({
+  search,
+  setSearch,
+  scanResult,
+}: {
+  search: string;
+  setSearch: (s: string) => void;
+  scanResult: DatabaseScanResult | null;
+}) {
+  const [category, setCategory] = useState("All categories");
+  const [sort, setSort] = useState("confidence-desc");
+  const [activeMenu, setActiveMenu] = useState<string | null>(null);
+  const [reviewFinding, setReviewFinding] = useState<DatabaseFinding | null>(null);
+  const [reviewStatuses, setReviewStatuses] = useState<Record<string, string>>({});
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [noteDraft, setNoteDraft] = useState("");
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+
+  const sortLabels: Record<string, string> = {
+    "confidence-desc": "Confidence · High to Low",
+    "confidence-asc": "Confidence · Low to High",
+    "category-asc": "PII Category · A to Z",
+    "category-desc": "PII Category · Z to A",
+    "source-asc": "Data Source · A to Z",
+    "source-desc": "Data Source · Z to A",
+    "date-desc": "Discovery Date · Newest First",
+    "date-asc": "Discovery Date · Oldest First",
+    clear: "Clear Sorting",
+  };
+
+  const findings = scanResult?.findings ?? [];
+  const categories = [...new Set(findings.map(f => f.category))];
+  const findingKey = (f: Pick<DatabaseFinding, "table" | "column">) => `${scanResult?.schema ?? "public"}.${f.table}.${f.column}`;
+
+  useEffect(() => {
+    if (!scanResult) return;
+    let active = true;
+    setReviewLoading(true);
+    fetch("/api/discovery/finding-reviews", { cache: "no-store" })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || `Unable to load review records (${response.status}).`);
+        return data.reviews ?? [];
+      })
+      .then((reviews: Array<{ schema_name: string; table_name: string; column_name: string; status: string; reviewer_notes: string }>) => {
+        if (!active) return;
+        const nextStatuses: Record<string, string> = {};
+        const nextNotes: Record<string, string> = {};
+        for (const item of reviews) {
+          const key = `${item.schema_name}.${item.table_name}.${item.column_name}`;
+          nextStatuses[key] = item.status;
+          nextNotes[key] = item.reviewer_notes ?? "";
+        }
+        setReviewStatuses(nextStatuses);
+        setReviewNotes(nextNotes);
+        setReviewError(null);
+      })
+      .catch(error => { if (active) setReviewError(error instanceof Error ? error.message : "Unable to load review records."); })
+      .finally(() => { if (active) setReviewLoading(false); });
+    return () => { active = false; };
+  }, [scanResult]);
+
   const rows = useMemo(() => {
-    const dateByColumn: Record<string, string> = { email_address: "2025-10-27", phone_number: "2025-10-26", full_name: "2025-10-25", street_line_1: "2025-10-24", tax_id: "2025-10-23", identity_ref: "2025-10-22", card_token: "2025-10-21", email: "2025-10-20" }
-    const filtered = findings.map((f, index) => ({ ...f, discoveryDate: dateByColumn[f.column] ?? "2025-10-20", originalIndex: index })).filter(f => (category === "All categories" || f.category === category) && Object.values(f).some(v => String(v).toLowerCase().includes(search.toLowerCase())))
-    const direction = sort.endsWith("desc") ? -1 : 1
+    const today = new Date().toLocaleDateString();
+    const mapped = findings.map((f, index) => ({
+      ...f,
+      source: "Configured PostgreSQL",
+      db: scanResult?.schema ?? "public",
+      confidence: Math.max(0, Math.min(100, Math.round(f.confidence > 1 ? f.confidence : f.confidence * 100))),
+      discoveryDate: today,
+      originalIndex: index,
+    }));
+
+    const filtered = mapped.filter(f =>
+      (category === "All categories" || f.category === category) &&
+      Object.values(f).some(v => String(v).toLowerCase().includes(search.toLowerCase()))
+    );
+    const direction = sort.endsWith("desc") ? -1 : 1;
+
     return filtered.sort((a, b) => {
-      let result = 0
-      if (sort.startsWith("confidence")) result = a.confidence - b.confidence
-      else if (sort.startsWith("category")) result = a.category.localeCompare(b.category)
-      else if (sort.startsWith("source")) result = a.source.localeCompare(b.source)
-      else if (sort.startsWith("date")) result = a.discoveryDate.localeCompare(b.discoveryDate)
-      return result === 0 ? a.originalIndex - b.originalIndex : result * direction
-    })
-  }, [category, search, sort])
-  return <><PageHeading eyebrow="DATA INTELLIGENCE" title="Data map" description="A living inventory of personal data discovered across your organization." action={<label className="sort-control"><SlidersHorizontal size={15}/><select className="select-chip" aria-label="Sort data map" value={sort} onChange={e => setSort(e.target.value)}>{Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}/><div className="stat-grid compact"><Stat icon={Fingerprint} label="Total findings" value="3,842" delta="Across all sources" trend="up" iconColor="blue"/><Stat icon={Database} label="Data sources" value="08" delta="All sources healthy" trend="up" iconColor="teal"/><Stat icon={Globe2} label="PII categories" value="07" delta="Detected and classified" trend="up" iconColor="violet"/><Stat icon={ShieldCheck} label="High confidence" value="94%" delta="Confidence above 85%" trend="up" iconColor="amber"/></div><Panel title="Discovered personal data" subtitle={`${rows.length} classified columns · ${sortLabels[sort]} · synthetic inventory`}><div className="table-toolbar"><label className="search-box"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search findings..." aria-label="Search findings"/></label><select className="select-chip" value={category} onChange={e=>setCategory(e.target.value)} aria-label="Filter by category"><option>All categories</option>{[...new Set(findings.map(f=>f.category))].map(c=><option key={c}>{c}</option>)}</select></div><div className="table-scroll"><table><thead><tr><th>DATA SOURCE</th><th>DATABASE</th><th>TABLE / COLUMN</th><th>PII CATEGORY</th><th>CONFIDENCE</th><th>DETECTION REASON</th><th>DISCOVERED</th><th></th></tr></thead><tbody>{rows.map((f,i)=><tr key={`${f.table}-${f.column}`}><CellElement><span className="source-cell"><span className="source-dot">{i%2===0?<Database size={13}/>:<Cloud size={13}/>}</span>{f.source}</span></CellElement><CellElement>{f.db}</CellElement><CellElement><strong className="code-name">{f.table}<br/><span>{f.column}</span></strong></CellElement><CellElement><Badge tone={f.category==="Payment details"?"violet":"blue"}>{f.category}</Badge></CellElement><CellElement><span className="confidence"><span className="confidence-track"><i style={{width:`${f.confidence}%`}}/></span>{f.confidence}%</span></CellElement><CellElement>{f.reason}</CellElement><CellElement>{f.discoveryDate}</CellElement><CellElement><button className="icon-button" aria-label={`More actions for ${f.column}`}><MoreHorizontal size={16}/></button></CellElement></tr>)}</tbody></table>{rows.length===0&&<div className="empty-state">No findings match your search.</div>}</div><div className="table-foot">Showing {rows.length} of 3,842 findings <span><button aria-label="Previous page"><ChevronLeft size={15}/></button> 1 <button aria-label="Next page"><ChevronRight size={15}/></button></span></div></Panel><EmptyBanner>Personal values are never displayed. This map contains schema-level classifications and synthetic demo metadata only.</EmptyBanner></>
+      let result = 0;
+      if (sort.startsWith("confidence")) result = a.confidence - b.confidence;
+      else if (sort.startsWith("category")) result = a.category.localeCompare(b.category);
+      else if (sort.startsWith("source")) result = a.source.localeCompare(b.source);
+      else if (sort.startsWith("date")) result = a.discoveryDate.localeCompare(b.discoveryDate);
+      return result === 0 ? a.originalIndex - b.originalIndex : result * direction;
+    });
+  }, [findings, scanResult?.schema, category, search, sort]);
+
+  const highConfidence = findings.filter(
+    f => (f.confidence > 1 ? f.confidence : f.confidence * 100) >= 85
+  ).length;
+
+  async function persistFindingReview(f: DatabaseFinding, status: string, notes = reviewNotes[findingKey(f)] ?? "") {
+    if (!scanResult) return false;
+    setReviewSaving(true);
+    setReviewError(null);
+    try {
+      const response = await fetch("/api/discovery/finding-reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          source_name: "configured-postgresql",
+          schema_name: scanResult.schema,
+          table_name: f.table,
+          column_name: f.column,
+          category: f.category,
+          confidence: f.confidence > 1 ? f.confidence : f.confidence * 100,
+          detection_reason: f.reason,
+          status,
+          reviewer_notes: notes,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || `Could not save review (${response.status}).`);
+      const key = findingKey(f);
+      setReviewStatuses(current => ({ ...current, [key]: data.review.status }));
+      setReviewNotes(current => ({ ...current, [key]: data.review.reviewer_notes ?? "" }));
+      return true;
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : "Could not save the review.");
+      return false;
+    } finally {
+      setReviewSaving(false);
+    }
+  }
+
+  async function setFindingStatus(f: DatabaseFinding, status: string) {
+    const saved = await persistFindingReview(f, status);
+    if (saved) setActiveMenu(null);
+  }
+
+  function openReview(f: DatabaseFinding) {
+    setReviewFinding(f);
+    setNoteDraft(reviewNotes[findingKey(f)] ?? "");
+    setReviewError(null);
+    setActiveMenu(null);
+  }
+
+  async function saveReviewNote() {
+    if (!reviewFinding) return;
+    const saved = await persistFindingReview(reviewFinding, reviewStatuses[findingKey(reviewFinding)] ?? "needs_review", noteDraft.trim());
+    if (saved) setReviewFinding(null);
+  }
+
+  return <>
+    <PageHeading
+      eyebrow="DATA INTELLIGENCE"
+      title="Data map"
+      description="A living inventory of personal data discovered across your organization."
+      action={
+        <label className="sort-control">
+          <SlidersHorizontal size={15}/>
+          <select className="select-chip" aria-label="Sort data map" value={sort} onChange={e => setSort(e.target.value)}>
+            {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      }
+    />
+
+    <div className="stat-grid compact">
+      <Stat icon={Fingerprint} label="Total findings" value={String(scanResult?.findings_count ?? "—")} delta="Actual scan results" trend="up" iconColor="blue"/>
+      <Stat icon={Database} label="Data sources" value={scanResult ? "1" : "—"} delta={scanResult ? "PostgreSQL" : "Not scanned"} trend="up" iconColor="teal"/>
+      <Stat icon={Globe2} label="PII categories" value={String(categories.length)} delta="Detected and classified" trend="up" iconColor="violet"/>
+      <Stat icon={ShieldCheck} label="High confidence" value={findings.length ? `${Math.round(highConfidence / findings.length * 100)}%` : "—"} delta="Confidence above 85%" trend="up" iconColor="amber"/>
+    </div>
+
+    <Panel title="Discovered personal data" subtitle={`${rows.length} classified columns · ${sortLabels[sort]} · ${scanResult ? "Live scan results" : "Awaiting first scan"}`}>
+      <div className="table-toolbar">
+        <label className="search-box">
+          <Search size={15}/>
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search findings..." aria-label="Search findings"/>
+        </label>
+        <select className="select-chip" value={category} onChange={e => setCategory(e.target.value)} aria-label="Filter by category">
+          <option>All categories</option>
+          {categories.map(c => <option key={c}>{c}</option>)}
+        </select>
+      </div>
+
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>DATA SOURCE</th>
+              <th>DATABASE</th>
+              <th>TABLE / COLUMN</th>
+              <th>PII CATEGORY</th>
+              <th>CONFIDENCE</th>
+              <th>DETECTION REASON</th>
+              <th>DISCOVERED</th>
+              <th>REVIEW STATUS</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(f => {
+              const key = findingKey(f);
+              const status = reviewStatuses[key] ?? "Needs review";
+              return <tr key={key}>
+                <CellElement>
+                  <span className="source-cell"><span className="source-dot"><Database size={13}/></span>{f.source}</span>
+                </CellElement>
+                <CellElement>{f.db}</CellElement>
+                <CellElement><strong className="code-name">{f.table}<br/><span>{f.column}</span></strong></CellElement>
+                <CellElement><Badge tone={f.category === "Payment details" ? "violet" : "blue"}>{f.category}</Badge></CellElement>
+                <CellElement><span className="confidence"><span className="confidence-track"><i style={{width: `${f.confidence}%`}}/></span>{f.confidence}%</span></CellElement>
+                <CellElement>{f.reason}</CellElement>
+                <CellElement>{f.discoveryDate}</CellElement>
+                <CellElement>
+                  <Badge tone={status === "confirmed" ? "green" : status === "false_positive" ? "rose" : status === "dismissed" ? "amber" : "blue"}>{status === "needs_review" ? "Needs review" : status === "false_positive" ? "False positive" : status === "confirmed" ? "Confirmed" : status === "dismissed" ? "Dismissed" : status}</Badge>
+                </CellElement>
+                <CellElement>
+                  <div style={{ position: "relative", display: "inline-block" }}>
+                    <button type="button" className="icon-button" aria-label={`More actions for ${f.column}`} aria-expanded={activeMenu === key} onClick={() => setActiveMenu(current => current === key ? null : key)}>
+                      <MoreHorizontal size={16}/>
+                    </button>
+                    {activeMenu === key && <div role="menu" aria-label={`Actions for ${f.column}`} style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 20, minWidth: 180, padding: 6, background: "white", border: "1px solid #e5e9f0", borderRadius: 10, boxShadow: "0 10px 28px rgba(20,30,50,.14)" }}>
+                      <button type="button" role="menuitem" style={{display:"block",width:"100%",padding:"10px 12px",border:0,borderRadius:7,background:"transparent",color:"#243247",textAlign:"left",fontSize:13,cursor:"pointer"}} onClick={() => openReview(f)}>Review finding</button>
+                      <button type="button" role="menuitem" style={{display:"block",width:"100%",padding:"10px 12px",border:0,borderRadius:7,background:"transparent",color:"#16804a",textAlign:"left",fontSize:13,cursor:"pointer"}} onClick={() => void setFindingStatus(f, "confirmed")}>Mark confirmed</button>
+                      <button type="button" role="menuitem" style={{display:"block",width:"100%",padding:"10px 12px",border:0,borderRadius:7,background:"transparent",color:"#a45b18",textAlign:"left",fontSize:13,cursor:"pointer"}} onClick={() => void setFindingStatus(f, "false_positive")}>Mark false positive</button>
+                      <button type="button" role="menuitem" style={{display:"block",width:"100%",padding:"10px 12px",border:0,borderRadius:7,background:"transparent",color:"#b42318",textAlign:"left",fontSize:13,cursor:"pointer"}} onClick={() => void setFindingStatus(f, "dismissed")}>Dismiss finding</button>
+                    </div>}
+                  </div>
+                </CellElement>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+        {rows.length === 0 && <div className="empty-state">{scanResult ? "No findings match your search." : "Run a database discovery scan to populate this map."}</div>}
+      </div>
+      <div className="table-foot">Showing {rows.length} of {findings.length} findings</div>
+    </Panel>
+
+    {reviewError && !reviewFinding && <div className="notice" role="alert">{reviewError}</div>}
+    {reviewLoading && <div className="modal-copy">Loading saved review decisions…</div>}
+    <EmptyBanner>Personal values are never displayed. This map contains schema-level classifications from the configured PostgreSQL source.</EmptyBanner>
+
+    {reviewFinding && <Modal title="Review PII finding" onClose={() => setReviewFinding(null)}>
+      <div className="detail-grid">
+        <Detail label="Table" value={reviewFinding.table}/>
+        <Detail label="Column" value={reviewFinding.column}/>
+        <Detail label="PII category" value={reviewFinding.category}/>
+        <Detail label="Confidence" value={`${Math.round(reviewFinding.confidence > 1 ? reviewFinding.confidence : reviewFinding.confidence * 100)}%`}/>
+        <Detail label="Sample size" value={String(reviewFinding.sample_size)}/>
+        <Detail label="Matched count" value={String(reviewFinding.matched_count)}/>
+      </div>
+      <p className="modal-copy" style={{marginTop: 16}}><strong>Detection reason:</strong> {reviewFinding.reason}</p>
+      <label className="form-label">Reviewer notes<textarea rows={4} value={noteDraft} onChange={e => setNoteDraft(e.target.value)} placeholder="Add context for this finding..."/></label>
+      <div className="dialog-actions">
+        <button type="button" className="button button-outline" onClick={() => setReviewFinding(null)}>Cancel</button>
+        <button type="button" className="button button-primary" disabled={reviewSaving} onClick={() => void saveReviewNote()}>{reviewSaving ? "Saving…" : "Save review note"}</button>
+      </div>
+      {reviewError && <div className="notice" role="alert">{reviewError}</div>}
+      <p className="modal-copy">Review notes and decisions are saved to the LETHEXA application database.</p>
+    </Modal>}
+  </>;
 }
-function Discovery({ onScan, scanning }: { onScan:()=>void; scanning:boolean }) {
-  const [modal,setModal]=useState("")
-  return <><PageHeading eyebrow="DATA INTELLIGENCE" title="PII discovery" description="Connect your data sources and continuously discover sensitive information." action={<button className="button button-primary" onClick={onScan} disabled={scanning}><Zap size={15}/>{scanning?"Scanning…":"Start discovery scan"}</button>}/>{scanning&&<div className="scan-banner"><div className="scan-pulse"><Activity size={17}/></div><div><strong>Discovery scan in progress</strong><small>Scanning connected sources · 62% complete</small><div className="progress-track"><i/></div></div><span>~2 min remaining</span></div>}<div className="stat-grid compact"><Stat icon={Database} label="Connected sources" value="08" delta="All connections healthy" trend="up" iconColor="blue"/><Stat icon={Globe2} label="Tables scanned" value="1,284" delta="Last scan 12 minutes ago" trend="up" iconColor="teal"/><Stat icon={Fingerprint} label="PII findings" value="3,842" delta="Across 7 categories" trend="up" iconColor="violet"/><Stat icon={Clock3} label="Next scheduled scan" value="2:00 AM" delta="Tomorrow · UTC" trend="up" iconColor="amber"/></div><div className="source-grid"><SourceCard icon={Database} label="PostgreSQL" title="Connect a PostgreSQL database" description="Discover PII across your relational tables and schemas." connected="customer_prod · 46 tables" onClick={()=>setModal("PostgreSQL")}/><SourceCard icon={Cloud} label="Amazon S3" title="Connect S3 storage" description="Scan object metadata and supported structured files." connected="marketing-data-lake · 18 objects" onClick={()=>setModal("Amazon S3")}/><button className="source-add" onClick={()=>setModal("New data source")}><span><Plus size={19}/></span><strong>Connect another source</strong><small>Snowflake, MySQL, BigQuery and more</small></button></div><Panel title="Recent scans" subtitle="Discovery activity across your connected sources"><div className="table-scroll"><table><thead><tr><th>DATA SOURCE</th><th>TYPE</th><th>LAST SCANNED</th><th>TABLES / OBJECTS</th><th>FINDINGS</th><th>STATUS</th></tr></thead><tbody>{[["customer_prod","PostgreSQL","12 min ago","46 tables","1,248"],["marketing-data-lake","Amazon S3","1 hr ago","18 objects","382"],["analytics_warehouse","Snowflake","3 hrs ago","124 tables","1,792"],["billing-prod","PostgreSQL","Yesterday","32 tables","420"]].map((r,i)=><tr key={r[0]}><CellElement><strong>{r[0]}</strong></CellElement><CellElement>{r[1]}</CellElement><CellElement>{r[2]}</CellElement><CellElement>{r[3]}</CellElement><CellElement>{r[4]}</CellElement><CellElement><Badge tone="green">Completed</Badge></CellElement></tr>)}</tbody></table></div></Panel>{modal&&<Modal title={`Connect ${modal}`} onClose={()=>setModal("")}><p className="modal-copy">Add a source connection. Credentials are not collected or stored in this frontend demo.</p><label className="form-label">Connection name<input placeholder="e.g. production-database"/></label><label className="form-label">Host or bucket<input placeholder={modal.includes("S3")?"s3://your-bucket":"db.example.com"}/></label><div className="notice"><LockKeyhole size={15}/>Connection setup will be available when your backend is connected.</div><button className="button button-primary full" onClick={()=>setModal("")}>Got it</button></Modal>}</>
+
+function Discovery({
+  onScan,
+  scanning,
+  scanResult,
+  scanError,
+}: {
+  onScan: () => void;
+  scanning: boolean;
+  scanResult: DatabaseScanResult | null;
+  scanError: string | null;
+}) {
+  const [modal, setModal] = useState("");
+
+  return <>
+    <PageHeading
+      eyebrow="DATA INTELLIGENCE"
+      title="PII discovery"
+      description="Connect your data sources and continuously discover sensitive information."
+      action={
+        <button className="button button-primary" onClick={onScan} disabled={scanning}>
+          <Zap size={15}/>
+          {scanning ? "Scanning…" : "Start discovery scan"}
+        </button>
+      }
+    />
+
+    {scanning &&
+      <div className="scan-banner">
+        <div className="scan-pulse"><Activity size={17}/></div>
+        <div>
+          <strong>Discovery scan in progress</strong>
+          <small>Scanning PostgreSQL public schema · Read-only access</small>
+          <div className="progress-track"><i/></div>
+        </div>
+        <span>Scanning…</span>
+      </div>
+    }
+
+    {scanError &&
+      <div className="notice" role="alert">
+        <ShieldCheck size={15}/>{scanError}
+      </div>
+    }
+
+    <div className="stat-grid compact">
+      <Stat icon={Database} label="Connected sources"
+        value={scanResult ? "1" : "—"}
+        delta={scanResult ? "PostgreSQL · Read-only" : "Awaiting scan"}
+        trend="up" iconColor="blue"/>
+      <Stat icon={Globe2} label="Tables scanned"
+        value={String(scanResult?.tables_scanned ?? "—")}
+        delta={scanResult ? `Schema: ${scanResult.schema}` : "No scan completed"}
+        trend="up" iconColor="teal"/>
+      <Stat icon={Fingerprint} label="PII findings"
+        value={String(scanResult?.findings_count ?? "—")}
+        delta={scanResult ? `${scanResult.flagged_columns_count} flagged columns` : "No scan completed"}
+        trend="up" iconColor="violet"/>
+      <Stat icon={Clock3} label="Scan duration"
+        value={scanResult ? `${scanResult.duration_seconds}s` : "—"}
+        delta={scanResult ? "Last completed scan" : "Not yet scanned"}
+        trend="up" iconColor="amber"/>
+    </div>
+
+    <div className="source-grid">
+      <SourceCard
+        icon={Database}
+        label="PostgreSQL"
+        title="Configured PostgreSQL database"
+        description="Discover PII across the configured relational database."
+        connected={scanResult
+          ? `${scanResult.tables_scanned} tables · Read-only verified`
+          : "Connection configured · Not yet scanned"}
+        onClick={() => setModal("PostgreSQL")}
+      />
+      <button className="source-add" onClick={() => setModal("New data source")}>
+        <span><Plus size={19}/></span>
+        <strong>Connect another source</strong>
+        <small>Snowflake, MySQL, BigQuery and more</small>
+      </button>
+    </div>
+
+    <Panel title="Recent scans" subtitle="Actual PostgreSQL discovery activity">
+      {scanResult ?
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>DATA SOURCE</th>
+                <th>TYPE</th>
+                <th>SCHEMA</th>
+                <th>TABLES</th>
+                <th>FINDINGS</th>
+                <th>STATUS</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <CellElement><strong>Configured source</strong></CellElement>
+                <CellElement>PostgreSQL</CellElement>
+                <CellElement>{scanResult.schema}</CellElement>
+                <CellElement>{scanResult.tables_scanned}</CellElement>
+                <CellElement>{scanResult.findings_count}</CellElement>
+                <CellElement><Badge tone="green">Completed</Badge></CellElement>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        :
+        <div className="empty-state">No completed database scans yet.</div>
+      }
+    </Panel>
+
+    {modal &&
+      <Modal title={`Connection: ${modal}`} onClose={() => setModal("")}>
+        <p className="modal-copy">
+          The PostgreSQL source is configured through the backend environment.
+          This screen does not collect or display database credentials.
+        </p>
+        <div className="notice">
+          <LockKeyhole size={15}/>
+          Database scanning uses read-only access.
+        </div>
+        <button className="button button-primary full" onClick={() => setModal("")}>
+          Got it
+        </button>
+      </Modal>
+    }
+  </>;
 }
 function SourceCard({icon:Icon,label,title,description,connected,onClick}:{icon:typeof Database;label:string;title:string;description:string;connected:string;onClick:()=>void}) { return <div className="source-card"><div className="source-card-top"><span className="source-logo"><Icon size={20}/></span><Badge tone="green">Connected</Badge></div><span className="source-type">{label}</span><h3>{title}</h3><p>{description}</p><div className="source-connected"><span className="healthy-dot"/>{connected}</div><button className="text-link" onClick={onClick}>Manage connection <ChevronRight size={14}/></button></div> }
 function DsrRequests({requests,setRequests,onReview}:{requests:Request[];setRequests:(r:Request[])=>void;onReview:(r:Request)=>void}) {
@@ -165,12 +557,61 @@ function HelpCentre({ onClose }: { onClose: () => void }) {
   const topics = helpTopics.filter(topic => topic.title.toLowerCase().includes(query.toLowerCase()) || topic.text.toLowerCase().includes(query.toLowerCase()))
   return <Modal title="Help Centre" onClose={onClose}>{activeTopic ? <div className="help-article"><button className="button button-ghost button-small" onClick={() => setActiveTopic(null)}><ChevronLeft size={14}/> Back to topics</button><h3>{activeTopic.title}</h3><p>{activeTopic.text}</p><div className="notice"><CircleHelp size={15}/>Help content for the LETHEXA synthetic demo workspace.</div></div> : <><p className="modal-copy">Find practical guidance for your privacy operations workspace.</p><label className="search-box help-search"><Search size={15}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search help topics..." aria-label="Search help topics"/></label><div className="help-topic-list">{topics.map(topic => <button key={topic.title} className="help-topic" onClick={() => setActiveTopic(topic)}><span><strong>{topic.title}</strong><small>{topic.text.slice(0, 82)}...</small></span><ChevronRight size={15}/></button>)}{topics.length === 0 && <div className="empty-state">No help topics match your search.</div>}</div></>}</Modal>
 }
-function LoginPage({onEnterDemo}:{onEnterDemo:()=>void}) {
+function LoginPage({onEnterDemo,onAuthenticated}:{onEnterDemo:()=>void;onAuthenticated:(profile:{user_id:string;email:string;role:string})=>void}) {
   const [createAccount,setCreateAccount]=useState(false)
   const [passwordVisible,setPasswordVisible]=useState(false)
   const [notice,setNotice]=useState("")
+  const [submitting,setSubmitting]=useState(false)
   function scrollToLogin(){document.getElementById("login")?.scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"})}
-  function handleAuthSubmit(event:React.FormEvent<HTMLFormElement>){event.preventDefault();setNotice("Authentication is not connected in this demo. Your details were not sent or saved.")}
+  async function handleAuthSubmit(event:React.FormEvent<HTMLFormElement>){
+    event.preventDefault()
+    if(submitting)return
+    setSubmitting(true)
+    setNotice("")
+
+    const form = new FormData(event.currentTarget)
+    const email = String(form.get("email") ?? "").trim().toLowerCase()
+    const password = String(form.get("password") ?? "")
+
+    try {
+      const endpoint = createAccount ? "/api/auth/register" : "/api/auth/login"
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      })
+      const result = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        throw new Error(result.detail || "Authentication failed.")
+      }
+
+      if (createAccount) {
+        setCreateAccount(false)
+        setNotice("Account created with the standard user role. Administrator access must be provisioned separately before entering this admin workspace.")
+        return
+      }
+
+      const profileResponse = await fetch("/api/auth/me", { cache: "no-store" })
+      const profile = await profileResponse.json().catch(() => ({}))
+
+      if (!profileResponse.ok) {
+        await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined)
+        throw new Error(profile.detail || "Login succeeded, but the session could not be verified.")
+      }
+
+      if (profile.role !== "admin") {
+        await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined)
+        throw new Error("This account does not have administrator access to the LETHEXA admin workspace.")
+      }
+
+      onAuthenticated(profile)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Unable to sign in. Please try again.")
+    } finally {
+      setSubmitting(false)
+    }
+  }
   return <main className="lethexa-entry">
     <section className="landing-hero" id="home" aria-labelledby="landing-title">
       <div className="landing-glow landing-glow-left" aria-hidden="true"/><div className="landing-glow landing-glow-right" aria-hidden="true"/>
@@ -181,40 +622,67 @@ function LoginPage({onEnterDemo}:{onEnterDemo:()=>void}) {
         <h1 id="landing-title" className="hero-title">LETHEXA</h1><p className="hero-tagline">Discover. Protect. Control.</p>
         <p className="hero-description">Intelligent PII Discovery and Data Subject Request Management.</p>
         <button className="hero-cta" onClick={scrollToLogin}>Get Started <ChevronDown size={16}/></button>
-        <div className="hero-disclaimer"><LockKeyhole size={13}/>Synthetic demo workspace · Authentication is not configured</div>
+        <div className="hero-disclaimer"><LockKeyhole size={13}/>Secure account sign-in · Synthetic demo available separately</div>
       </div>
       <button className="scroll-indicator" onClick={scrollToLogin} aria-label="Scroll to sign in"><span/><small>SCROLL TO EXPLORE</small></button>
     </section>
     <section className="login-section" id="login" aria-labelledby="login-title">
       <div className="login-backdrop-glow" aria-hidden="true"/><div className="login-layout">
         <div className="login-intro"><div className="login-brand-lockup"><Brand/><span className="login-brand-caption">PRIVACY OPERATIONS</span></div><span className="login-kicker">YOUR PRIVACY WORKSPACE</span><h2>Welcome back.</h2><p>Sign in to continue to your LETHEXA workspace.</p><div className="login-feature-list"><span><ShieldCheck size={16}/>Continuous privacy visibility</span><span><Fingerprint size={16}/>Sensitive data discovery</span><span><Activity size={16}/>Clear request workflows</span></div></div>
-        <div className="login-card"><div className="login-card-heading"><div className="login-card-icon"><LockKeyhole size={19}/></div><div><h2 id="login-title">{createAccount?"Create your account":"Sign in"}</h2><p>{createAccount?"Set up your LETHEXA workspace.":"Welcome back to LETHEXA."}</p></div></div>
+        <div className="login-card"><div className="login-card-heading"><div className="login-card-icon"><LockKeyhole size={19}/></div><div><h2 id="login-title">{createAccount?"Create your account":"Sign in"}</h2><p>{createAccount?"Create a standard LETHEXA account.":"Welcome back to LETHEXA."}</p></div></div>
           <form className="login-form" onSubmit={handleAuthSubmit}>
-            {createAccount&&<label className="login-field">Organization name<input name="organization" autoComplete="organization" placeholder="Your organization" required/></label>}
             <label className="login-field">Work email<input name="email" type="email" autoComplete="email" placeholder="you@organization.com" required/></label>
             <label className="login-field">Password<span className="password-input"><input name="password" type={passwordVisible?"text":"password"} autoComplete={createAccount?"new-password":"current-password"} placeholder="Enter your password" required/><button className="password-toggle" type="button" onClick={()=>setPasswordVisible(visible=>!visible)} aria-label={passwordVisible?"Hide password":"Show password"}>{passwordVisible?<EyeOff size={16}/>:<Eye size={16}/>}</button></span></label>
-            {!createAccount&&<div className="login-options"><label className="remember-option"><input type="checkbox" name="remember"/><span>Remember me</span></label><button type="button" className="login-link" onClick={()=>setNotice("Password reset is unavailable because authentication is not configured in this demo.")}>Forgot password?</button></div>}
+            {!createAccount&&<div className="login-options"><button type="button" className="login-link" onClick={()=>setNotice("Password reset is not configured yet. Contact your workspace administrator.")}>Forgot password?</button></div>}
             {notice&&<div className="auth-demo-notice" role="status"><CircleHelp size={16}/><span>{notice}</span></div>}
-            <button className="login-submit" type="submit">{createAccount?"Create Account":"Sign In"}<ChevronRight size={16}/></button>
+            <button className="login-submit" type="submit" disabled={submitting}>{submitting?"Please wait...":createAccount?"Create Account":"Sign In"}<ChevronRight size={16}/></button>
           </form>
           <div className="login-switch">{createAccount?"Already have an account?":"New to LETHEXA?"}<button className="login-link" onClick={()=>{setCreateAccount(value=>!value);setNotice("")}}>{createAccount?"Sign in":"Create Account"}</button></div>
           <div className="auth-divider"><span>OR</span></div>
           <div className="demo-access"><div><strong>Just exploring?</strong><small>Open the synthetic demo workspace. No authentication is performed.</small></div><button type="button" onClick={onEnterDemo}>Explore demo workspace <ChevronRight size={15}/></button></div>
-          <div className="auth-config-note"><LockKeyhole size={13}/><span>Demo interface only. Sign in and account creation are not connected. Credentials are never sent or stored.</span></div>
+          <div className="auth-config-note"><LockKeyhole size={13}/><span>Sign-in and registration use the LETHEXA backend. Explore demo opens synthetic sample data only.</span></div>
         </div>
-      </div><footer className="landing-footer"><span>LETHEXA <i>·</i> Synthetic demo workspace</span><span>Authentication unavailable in demo mode</span></footer>
+      </div><footer className="landing-footer"><span>LETHEXA <i>·</i> Privacy Operations</span><span>Secure account access</span></footer>
     </section>
   </main>
 }
 export function LethexaApp() {
-  const [section,setSection]=useState<Section>("Overview");const [requests,setRequests]=useState(seedRequests);const [search,setSearch]=useState("");const [scanning,setScanning]=useState(false);const [mobileNav,setMobileNav]=useState(false);const [demoWorkspaceOpen,setDemoWorkspaceOpen]=useState(false);const [review,setReview]=useState<Request|null>(null)
+  const [section,setSection]=useState<Section>("Overview");const [requests,setRequests]=useState(seedRequests);const [search,setSearch]=useState("");const [scanning,setScanning]=useState(false);const [scanResult,setScanResult]=useState<DatabaseScanResult|null>(null);const [scanError,setScanError]=useState<string|null>(null);const [mobileNav,setMobileNav]=useState(false);const [demoWorkspaceOpen,setDemoWorkspaceOpen]=useState(false);const [authUser,setAuthUser]=useState<{user_id:string;email:string;role:string}|null>(null);const [authChecking,setAuthChecking]=useState(true);const [review,setReview]=useState<Request|null>(null)
   const [profileMenuOpen,setProfileMenuOpen]=useState(false);const [profileDialog,setProfileDialog]=useState<"profile"|"edit-profile"|"security"|"organization"|"organization-profile"|"members"|"subscription"|"support"|"logout"|null>(null);const [selectedOrganization,setSelectedOrganization]=useState("Acme Corporation");const [orgMenuOpen,setOrgMenuOpen]=useState(false);const [helpOpen,setHelpOpen]=useState(false);const [adminName,setAdminName]=useState("Alex Morgan");const [adminEmail,setAdminEmail]=useState("privacy@acme.example");const [adminInitials,setAdminInitials]=useState("AM");const [adminRole,setAdminRole]=useState("Administrator");const [profileDraft,setProfileDraft]=useState({name:adminName,email:adminEmail});const profileMenuRef=useRef<HTMLDivElement>(null);const orgMenuRef=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    let active = true
+    async function restoreSession(){
+      try {
+        const response = await fetch("/api/auth/me", { cache: "no-store" })
+        if (!response.ok) return
+        const profile = await response.json()
+        if (!active) return
+        if (profile.role !== "admin") {
+          await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined)
+          return
+        }
+        setAuthUser(profile)
+        setAdminName(profile.email.split("@")[0] || "Administrator")
+        setAdminEmail(profile.email)
+        setAdminInitials(profile.email.slice(0, 2).toUpperCase())
+        setAdminRole("Administrator")
+        setDemoWorkspaceOpen(true)
+      } catch {
+        // Keep the sign-in screen available when the backend is offline.
+      } finally {
+        if (active) setAuthChecking(false)
+      }
+    }
+    void restoreSession()
+    return () => { active = false }
+  },[])
   useEffect(()=>{function onPointerDown(event:PointerEvent){if(!profileMenuRef.current?.contains(event.target as Node))setProfileMenuOpen(false);if(!orgMenuRef.current?.contains(event.target as Node))setOrgMenuOpen(false)}function onKeyDown(event:KeyboardEvent){if(event.key==="Escape"){setProfileMenuOpen(false);setOrgMenuOpen(false);setHelpOpen(false);setProfileDialog(null)}}document.addEventListener("pointerdown",onPointerDown);document.addEventListener("keydown",onKeyDown);return()=>{document.removeEventListener("pointerdown",onPointerDown);document.removeEventListener("keydown",onKeyDown)}},[])
-  function runScan(){if(scanning)return;setScanning(true);setTimeout(()=>setScanning(false),6500)}
+  async function runScan(){if(scanning)return;setScanning(true);setScanError(null);try{const response=await fetch("/api/discovery/database-scan",{method:"POST",cache:"no-store"});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.detail||`Scan failed (${response.status})`);setScanResult(result as DatabaseScanResult);}catch(error){setScanError(error instanceof Error?error.message:"Unable to complete the database scan.");}finally{setScanning(false)}}
   const plans=[{name:"Starter",credits:10000,features:["Basic PII discovery","Data Map access","DSR request management"]},{name:"Professional",credits:50000,features:["Advanced PII discovery","Complete Data Map","Advanced DSR management","Evidence reports","Priority support"]},{name:"Enterprise",credits:100000,features:["All Professional features","Advanced organisation management","Extended discovery capacity","Enterprise reporting","Dedicated support"]}] as const
   const [selectedPlan,setSelectedPlan]=useState<(typeof plans)[number]["name"]>("Enterprise");const [allocatedCredits,setAllocatedCredits]=useState(10000);const [upgradeOpen,setUpgradeOpen]=useState(false);const [confirmPlan,setConfirmPlan]=useState<(typeof plans)[number]|null>(null);const [planNotice,setPlanNotice]=useState("")
   const creditsUsed=7200;const usagePercent=Math.min(100,Math.round(creditsUsed/allocatedCredits*100));const remainingCredits=Math.max(0,allocatedCredits-creditsUsed)
   const pageMap:Record<Section,string>={"Overview":"OVERVIEW","PII discovery":"DATA INTELLIGENCE","Data map":"DATA INTELLIGENCE","DSR requests":"PRIVACY OPERATIONS","Audit log":"PRIVACY OPERATIONS","Evidence reports":"PRIVACY OPERATIONS","Settings":"ADMINISTRATION"}
-  if(!demoWorkspaceOpen)return <LoginPage onEnterDemo={()=>setDemoWorkspaceOpen(true)}/>
-  return <div className="app-shell"><aside className={cn("sidebar",mobileNav&&"sidebar-open")}><div className="sidebar-brand"><Brand/><button className="sidebar-close" onClick={()=>setMobileNav(false)} aria-label="Close navigation"><X size={18}/></button></div><div className="org-menu-wrap" ref={orgMenuRef}><button className="org-switch" aria-haspopup="menu" aria-expanded={orgMenuOpen} onClick={()=>setOrgMenuOpen(open=>!open)}><span className="org-avatar">{selectedOrganization.charAt(0)}</span><span className="org-copy"><strong>{selectedOrganization}</strong><small>{selectedOrganization==="Acme Corporation"?"Enterprise plan":"Workspace"}</small></span><ChevronDown size={14}/></button>{orgMenuOpen&&<div className="org-dropdown" role="menu" aria-label="Organisation menu"><button role="menuitem" onClick={()=>{setOrgMenuOpen(false);setProfileDialog("organization-profile")}}><Building2 size={15}/>Organisation Profile</button><button role="menuitem" onClick={()=>{setOrgMenuOpen(false);setProfileDialog("organization")}}><Globe2 size={15}/>Switch Organisation</button><button role="menuitem" onClick={()=>{setOrgMenuOpen(false);setProfileDialog("members")}}><UserRound size={15}/>Manage Members</button><button role="menuitem" onClick={()=>{setOrgMenuOpen(false);setProfileDialog("subscription")}}><Zap size={15}/>Subscription Details</button><button role="menuitem" onClick={()=>{setOrgMenuOpen(false);setSection("Settings")}}><Settings size={15}/>Organisation Settings</button></div>}</div><nav className="side-nav" aria-label="Main navigation">{navigation.map((item,i)=><div key={item.label}>{(i===0||navigation[i-1].group!==item.group)&&<div className="nav-group-label">{item.group}</div>}<button className={cn("nav-item",section===item.label&&"nav-active")} onClick={()=>{setSection(item.label);setReview(null);setMobileNav(false)}}><item.icon size={17}/>{item.label}{item.label==="DSR requests"&&<span className="nav-count">2</span>}</button></div>)}</nav><div className="sidebar-bottom"><div className="plan-card"><div className="plan-row"><span><Zap size={14}/> Discovery credits</span><strong>{usagePercent}%</strong></div><div className="plan-bar" role="progressbar" aria-label="Discovery credit usage" aria-valuemin={0} aria-valuemax={allocatedCredits} aria-valuenow={creditsUsed}><i style={{width:`${usagePercent}%`}}/></div><small>{creditsUsed.toLocaleString()} of {allocatedCredits.toLocaleString()} credits used · {remainingCredits.toLocaleString()} available</small><button type="button" onClick={()=>setUpgradeOpen(true)}>Upgrade plan <ChevronRight size={12}/></button></div><div className="profile-menu-wrap" ref={profileMenuRef}><button className="profile-menu" aria-label="Administrator profile menu" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={()=>setProfileMenuOpen(open=>!open)}><span className="profile-avatar">{adminInitials}</span><span className="profile-name"><strong>{adminName}</strong><small>Administrator</small></span><MoreHorizontal size={17}/></button>{profileMenuOpen&&<div className="profile-dropdown" role="menu" aria-label="Administrator account actions"><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);setProfileDialog("profile")}}><UserRound size={15}/>My Profile</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);setProfileDraft({name:adminName,email:adminEmail});setProfileDialog("edit-profile")}}><Settings size={15}/>Edit Profile</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);setSection("Settings");setReview(null);setMobileNav(false)}}><Settings size={15}/>Account Settings</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);setProfileDialog("security")}}><LockKeyhole size={15}/>Security Settings</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);setHelpOpen(true)}}><LifeBuoy size={15}/>Help &amp; Support</button><span className="profile-dropdown-divider"/><button className="profile-logout" role="menuitem" onClick={()=>{setProfileMenuOpen(false);setProfileDialog("logout")}}><LogOut size={15}/>Logout</button></div>}</div>{profileDialog==="profile"&&<Modal title="My Profile" onClose={()=>setProfileDialog(null)}><div className="account-dialog-profile"><span className="profile-avatar">{adminInitials}</span><div><strong>{adminName}</strong><small>Administrator</small></div></div><div className="account-dialog-details"><div><small>Email address</small><strong>{adminEmail}</strong></div><div><small>Organisation</small><strong>{selectedOrganization}</strong></div></div><button className="button button-outline full" onClick={()=>{setProfileDialog(null);setSection("Settings")}}>Manage profile in Settings</button></Modal>}{profileDialog==="edit-profile"&&<Modal title="Edit Profile" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Changes are saved in this browser session only.</p><label className="form-label">Display name<input value={profileDraft.name} onChange={event=>setProfileDraft(draft=>({...draft,name:event.target.value}))}/></label><label className="form-label">Profile information<input value={profileDraft.email} onChange={event=>setProfileDraft(draft=>({...draft,email:event.target.value}))}/></label><div className="dialog-actions"><button className="button button-outline" onClick={()=>setProfileDialog(null)}>Cancel</button><button className="button button-primary" onClick={()=>{setAdminName(profileDraft.name.trim()||"Administrator");setAdminEmail(profileDraft.email);setProfileDialog(null)}}><Check size={15}/>Save changes</button></div></Modal>}{profileDialog==="security"&&<Modal title="Security Settings" onClose={()=>setProfileDialog(null)}><p className="modal-copy">This demo has no connected authentication service. Password changes and account security controls are not available here.</p><div className="security-row"><span className="security-icon"><LockKeyhole size={17}/></span><div><strong>Password management</strong><small>Configure this through your organization&apos;s identity provider.</small></div></div><div className="notice"><ShieldCheck size={15}/>No password is stored or changed by this demo.</div></Modal>}{profileDialog==="organization-profile"&&<Modal title="Organisation Profile" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Demo organisation details for the selected workspace.</p><div className="account-dialog-details"><div><small>Organisation</small><strong>{selectedOrganization}</strong></div><div><small>Domain</small><strong>{selectedOrganization==="Acme Corporation"?"acme.example":"workspace.example"}</strong></div><div><small>Region</small><strong>United States</strong></div><div><small>Plan</small><strong>{selectedOrganization==="Acme Corporation"?"Enterprise":"Demo workspace"}</strong></div></div><div className="notice"><Shield size={15}/>Synthetic organisation profile. No live account data is connected.</div></Modal>}{profileDialog==="members"&&<Modal title="Manage Members" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Sample members in {selectedOrganization}. Member management is demo-only.</p><div className="member-list">{[[adminName,adminEmail,"Administrator"],["Jordan Lee","jordan.lee@example.com","Privacy analyst"],["Sam Rivera","sam.rivera@example.com","Reviewer"]].map(([name,email,role])=><div className="member-row" key={email}><span className="profile-avatar">{name.split(" ").map(part=>part[0]).join("")}</span><span><strong>{name}</strong><small>{email}</small></span><Badge>{role}</Badge></div>)}</div></Modal>}{profileDialog==="subscription"&&<Modal title="Subscription Details" onClose={()=>setProfileDialog(null)}><div className="subscription-summary"><span className="subscription-icon"><Zap size={18}/></span><div><strong>Enterprise Plan</strong><small>Demo subscription · active</small></div><Badge tone="green">Active</Badge></div><div className="account-dialog-details"><div><small>Discovery credits</small><strong>7,200 / 10,000 used</strong></div><div><small>Renewal date</small><strong>November 27, 2025</strong></div><div><small>Included members</small><strong>25 seats</strong></div></div><div className="notice"><CircleHelp size={15}/>Billing is synthetic and no payment method is connected.</div></Modal>}{profileDialog==="organization"&&<Modal title="Switch Organisation" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Choose the organisation you want to work in.</p><div className="organization-options">{["Acme Corporation","Northstar Health","Vertex Financial"].map((organization,index)=><button className={cn("organization-option",selectedOrganization===organization&&"organization-selected")} key={organization} onClick={()=>{setSelectedOrganization(organization);setProfileDialog(null)}}><span className="org-avatar">{organization.charAt(0)}</span><span><strong>{organization}</strong><small>{index===0?"Enterprise plan":"Workspace"}</small></span>{selectedOrganization===organization&&<Check size={16}/>}</button>)}</div></Modal>}{profileDialog==="support"&&<Modal title="Help & Support" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Need a hand with your privacy workspace? Our support team is here to help.</p><div className="support-card"><LifeBuoy size={19}/><div><strong>LETHEXA Support</strong><small>Get help with your account, scans, or privacy workflows.</small></div></div><a className="button button-primary full support-link" href="mailto:support@lethexa.example?subject=LETHEXA%20support">Contact support</a></Modal>}{profileDialog==="logout"&&<Modal title="Confirm Logout?" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Are you sure you want to sign out of LETHEXA?</p><div className="dialog-actions"><button className="button button-outline" onClick={()=>setProfileDialog(null)}>Cancel</button><button className="button button-danger" onClick={()=>{setProfileDialog(null);setDemoWorkspaceOpen(false)}}><LogOut size={15}/>Logout</button></div></Modal>}</div></aside>{mobileNav&&<button className="mobile-scrim" onClick={()=>setMobileNav(false)} aria-label="Close menu"/>}<div className="main-column"><header className="topbar"><button className="mobile-menu" onClick={()=>setMobileNav(true)} aria-label="Open navigation"><Menu size={20}/></button><div className="breadcrumbs"><span>{pageMap[section]}</span><ChevronRight size={13}/><strong>{review?"Review request":section}</strong></div><div className="top-actions"><div className="system-status"><span/>All systems operational</div><NotificationCenter onNavigate={nextSection=>{setSection(nextSection);setReview(null)}}/><button className="help-button" aria-label="Help Centre" onClick={()=>setHelpOpen(true)}><CircleHelp size={17}/></button><button className="user-chip" onClick={()=>setProfileMenuOpen(open=>!open)} aria-label="Open profile menu" aria-expanded={profileMenuOpen}><span className="profile-avatar">{adminInitials}</span><ChevronDown size={13}/></button></div></header><main className="content">{review?<Review request={review} onBack={()=>setReview(null)} onUpdate={status=>{setRequests(requests.map(r=>r.id===review.id?{...r,status}:r));setReview(null)}}/>:section==="Overview"?<Overview setSection={setSection} requests={requests}/>:section==="PII discovery"?<Discovery onScan={runScan} scanning={scanning}/>:section==="Data map"?<DataMap search={search} setSearch={setSearch}/>:section==="DSR requests"?<DsrRequests requests={requests} setRequests={setRequests} onReview={setReview}/>:section==="Audit log"?<AuditLog/>:section==="Evidence reports"?<Evidence requests={requests}/>:<SettingsPage profile={{name:adminName,email:adminEmail,role:adminRole,organization:selectedOrganization,initials:adminInitials}} onBack={()=>setSection("Overview")} onProfileChange={next=>{setAdminName(next.name);setAdminEmail(next.email);setAdminInitials(next.initials);setAdminRole(next.role);setSelectedOrganization(next.organization)}}/>}<footer className="app-footer"><span>LETHEXA <span className="footer-dot">·</span> Synthetic demo workspace</span><span><span className="footer-secure"><CircleHelp size={11}/>Authentication unavailable in demo mode</span> <span className="footer-dot">·</span> Help center</span></footer></main></div>{helpOpen&&<HelpCentre onClose={()=>setHelpOpen(false)}/>}{upgradeOpen&&<Modal title="Upgrade discovery plan" onClose={()=>setUpgradeOpen(false)}><p className="modal-copy">Compare plans and choose a demo plan. Changes update this workspace only; no subscription or payment is created.</p><div className="plan-usage-summary"><div><span>Current plan</span><strong>{selectedPlan} Plan</strong></div><div><span>Credits allocated</span><strong>{allocatedCredits.toLocaleString()}</strong></div><div><span>Credits remaining</span><strong>{remainingCredits.toLocaleString()}</strong></div><div><span>Usage</span><strong>{usagePercent}%</strong></div></div><div className="upgrade-plan-grid">{plans.map(plan=><article className={cn("upgrade-plan-card",selectedPlan===plan.name&&"upgrade-plan-current")} key={plan.name}><div className="upgrade-plan-title"><h3>{plan.name}</h3>{selectedPlan===plan.name&&<Badge>Current plan</Badge>}</div><strong className="upgrade-credit-count">{plan.credits.toLocaleString()} <span>credits</span></strong><ul>{plan.features.map(feature=><li key={feature}><Check size={14}/>{feature}</li>)}</ul><button type="button" className={cn("button",selectedPlan===plan.name?"button-outline":"button-primary")} disabled={selectedPlan===plan.name} onClick={()=>setConfirmPlan(plan)}>{selectedPlan===plan.name?"Selected plan":"Select Plan"}</button></article>)}</div><div className="notice"><CircleHelp size={15}/>Demo-only plan selection. No billing or payment processing.</div><div className="dialog-actions"><button type="button" className="button button-outline" onClick={()=>setUpgradeOpen(false)}>Close</button></div></Modal>}{confirmPlan&&<Modal title="Confirm demo plan change" onClose={()=>setConfirmPlan(null)}><p className="modal-copy">Switch to the <strong>{confirmPlan.name} Plan</strong> with <strong>{confirmPlan.credits.toLocaleString()} discovery credits</strong>?</p><div className="notice"><CircleHelp size={15}/>This is a demo-only change. It will not create a real subscription or charge.</div><div className="dialog-actions"><button type="button" className="button button-outline" onClick={()=>setConfirmPlan(null)}>Cancel</button><button type="button" className="button button-primary" onClick={()=>{setSelectedPlan(confirmPlan.name);setAllocatedCredits(confirmPlan.credits);setConfirmPlan(null);setUpgradeOpen(false);setPlanNotice(`${confirmPlan.name} demo plan selected. No subscription or payment was created.`);window.setTimeout(()=>setPlanNotice(""),4500)}}>Confirm</button></div></Modal>}{planNotice&&<div className="settings-toast" role="status">{planNotice}</div>}</div>
+  if(authChecking)return <main className="lethexa-entry"><section className="login-section"><div className="login-card">Checking your LETHEXA session...</div></section></main>
+  if(!demoWorkspaceOpen)return <LoginPage onEnterDemo={()=>setDemoWorkspaceOpen(true)} onAuthenticated={(profile)=>{setAuthUser(profile);setAdminName(profile.email.split("@")[0]||"Administrator");setAdminEmail(profile.email);setAdminInitials(profile.email.slice(0,2).toUpperCase());setAdminRole("Administrator");setDemoWorkspaceOpen(true)}}/>
+  return <div className="app-shell"><aside className={cn("sidebar",mobileNav&&"sidebar-open")}><div className="sidebar-brand"><Brand/><button className="sidebar-close" onClick={()=>setMobileNav(false)} aria-label="Close navigation"><X size={18}/></button></div><div className="org-menu-wrap" ref={orgMenuRef}><button className="org-switch" aria-haspopup="menu" aria-expanded={orgMenuOpen} onClick={()=>setOrgMenuOpen(open=>!open)}><span className="org-avatar">{selectedOrganization.charAt(0)}</span><span className="org-copy"><strong>{selectedOrganization}</strong><small>{selectedOrganization==="Acme Corporation"?"Enterprise plan":"Workspace"}</small></span><ChevronDown size={14}/></button>{orgMenuOpen&&<div className="org-dropdown" role="menu" aria-label="Organisation menu"><button role="menuitem" onClick={()=>{setOrgMenuOpen(false);setProfileDialog("organization-profile")}}><Building2 size={15}/>Organisation Profile</button><button role="menuitem" onClick={()=>{setOrgMenuOpen(false);setProfileDialog("organization")}}><Globe2 size={15}/>Switch Organisation</button><button role="menuitem" onClick={()=>{setOrgMenuOpen(false);setProfileDialog("members")}}><UserRound size={15}/>Manage Members</button><button role="menuitem" onClick={()=>{setOrgMenuOpen(false);setProfileDialog("subscription")}}><Zap size={15}/>Subscription Details</button><button role="menuitem" onClick={()=>{setOrgMenuOpen(false);setSection("Settings")}}><Settings size={15}/>Organisation Settings</button></div>}</div><nav className="side-nav" aria-label="Main navigation">{navigation.map((item,i)=><div key={item.label}>{(i===0||navigation[i-1].group!==item.group)&&<div className="nav-group-label">{item.group}</div>}<button className={cn("nav-item",section===item.label&&"nav-active")} onClick={()=>{setSection(item.label);setReview(null);setMobileNav(false)}}><item.icon size={17}/>{item.label}{item.label==="DSR requests"&&<span className="nav-count">2</span>}</button></div>)}</nav><div className="sidebar-bottom"><div className="plan-card"><div className="plan-row"><span><Zap size={14}/> Discovery credits</span><strong>{usagePercent}%</strong></div><div className="plan-bar" role="progressbar" aria-label="Discovery credit usage" aria-valuemin={0} aria-valuemax={allocatedCredits} aria-valuenow={creditsUsed}><i style={{width:`${usagePercent}%`}}/></div><small>{creditsUsed.toLocaleString()} of {allocatedCredits.toLocaleString()} credits used · {remainingCredits.toLocaleString()} available</small><button type="button" onClick={()=>setUpgradeOpen(true)}>Upgrade plan <ChevronRight size={12}/></button></div><div className="profile-menu-wrap" ref={profileMenuRef}><button className="profile-menu" aria-label="Administrator profile menu" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={()=>setProfileMenuOpen(open=>!open)}><span className="profile-avatar">{adminInitials}</span><span className="profile-name"><strong>{adminName}</strong><small>{adminRole}</small></span><MoreHorizontal size={17}/></button>{profileMenuOpen&&<div className="profile-dropdown" role="menu" aria-label="Administrator account actions"><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);setProfileDialog("profile")}}><UserRound size={15}/>My Profile</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);setProfileDraft({name:adminName,email:adminEmail});setProfileDialog("edit-profile")}}><Settings size={15}/>Edit Profile</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);setSection("Settings");setReview(null);setMobileNav(false)}}><Settings size={15}/>Account Settings</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);setProfileDialog("security")}}><LockKeyhole size={15}/>Security Settings</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);setHelpOpen(true)}}><LifeBuoy size={15}/>Help &amp; Support</button><span className="profile-dropdown-divider"/><button className="profile-logout" role="menuitem" onClick={()=>{setProfileMenuOpen(false);setProfileDialog("logout")}}><LogOut size={15}/>Logout</button></div>}</div>{profileDialog==="profile"&&<Modal title="My Profile" onClose={()=>setProfileDialog(null)}><div className="account-dialog-profile"><span className="profile-avatar">{adminInitials}</span><div><strong>{adminName}</strong><small>{adminRole}</small></div></div><div className="account-dialog-details"><div><small>Email address</small><strong>{adminEmail}</strong></div><div><small>Organisation</small><strong>{selectedOrganization}</strong></div></div><button className="button button-outline full" onClick={()=>{setProfileDialog(null);setSection("Settings")}}>Manage profile in Settings</button></Modal>}{profileDialog==="edit-profile"&&<Modal title="Edit Profile" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Changes are saved in this browser session only.</p><label className="form-label">Display name<input value={profileDraft.name} onChange={event=>setProfileDraft(draft=>({...draft,name:event.target.value}))}/></label><label className="form-label">Profile information<input value={profileDraft.email} onChange={event=>setProfileDraft(draft=>({...draft,email:event.target.value}))}/></label><div className="dialog-actions"><button className="button button-outline" onClick={()=>setProfileDialog(null)}>Cancel</button><button className="button button-primary" onClick={()=>{setAdminName(profileDraft.name.trim()||"Administrator");setAdminEmail(profileDraft.email);setProfileDialog(null)}}><Check size={15}/>Save changes</button></div></Modal>}{profileDialog==="security"&&<Modal title="Security Settings" onClose={()=>setProfileDialog(null)}><p className="modal-copy">This demo has no connected authentication service. Password changes and account security controls are not available here.</p><div className="security-row"><span className="security-icon"><LockKeyhole size={17}/></span><div><strong>Password management</strong><small>Configure this through your organization&apos;s identity provider.</small></div></div><div className="notice"><ShieldCheck size={15}/>No password is stored or changed by this demo.</div></Modal>}{profileDialog==="organization-profile"&&<Modal title="Organisation Profile" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Demo organisation details for the selected workspace.</p><div className="account-dialog-details"><div><small>Organisation</small><strong>{selectedOrganization}</strong></div><div><small>Domain</small><strong>{selectedOrganization==="Acme Corporation"?"acme.example":"workspace.example"}</strong></div><div><small>Region</small><strong>United States</strong></div><div><small>Plan</small><strong>{selectedOrganization==="Acme Corporation"?"Enterprise":"Demo workspace"}</strong></div></div><div className="notice"><Shield size={15}/>Synthetic organisation profile. No live account data is connected.</div></Modal>}{profileDialog==="members"&&<Modal title="Manage Members" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Sample members in {selectedOrganization}. Member management is demo-only.</p><div className="member-list">{[[adminName,adminEmail,"Administrator"],["Jordan Lee","jordan.lee@example.com","Privacy analyst"],["Sam Rivera","sam.rivera@example.com","Reviewer"]].map(([name,email,role])=><div className="member-row" key={email}><span className="profile-avatar">{name.split(" ").map(part=>part[0]).join("")}</span><span><strong>{name}</strong><small>{email}</small></span><Badge>{role}</Badge></div>)}</div></Modal>}{profileDialog==="subscription"&&<Modal title="Subscription Details" onClose={()=>setProfileDialog(null)}><div className="subscription-summary"><span className="subscription-icon"><Zap size={18}/></span><div><strong>Enterprise Plan</strong><small>Demo subscription · active</small></div><Badge tone="green">Active</Badge></div><div className="account-dialog-details"><div><small>Discovery credits</small><strong>7,200 / 10,000 used</strong></div><div><small>Renewal date</small><strong>November 27, 2025</strong></div><div><small>Included members</small><strong>25 seats</strong></div></div><div className="notice"><CircleHelp size={15}/>Billing is synthetic and no payment method is connected.</div></Modal>}{profileDialog==="organization"&&<Modal title="Switch Organisation" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Choose the organisation you want to work in.</p><div className="organization-options">{["Acme Corporation","Northstar Health","Vertex Financial"].map((organization,index)=><button className={cn("organization-option",selectedOrganization===organization&&"organization-selected")} key={organization} onClick={()=>{setSelectedOrganization(organization);setProfileDialog(null)}}><span className="org-avatar">{organization.charAt(0)}</span><span><strong>{organization}</strong><small>{index===0?"Enterprise plan":"Workspace"}</small></span>{selectedOrganization===organization&&<Check size={16}/>}</button>)}</div></Modal>}{profileDialog==="support"&&<Modal title="Help & Support" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Need a hand with your privacy workspace? Our support team is here to help.</p><div className="support-card"><LifeBuoy size={19}/><div><strong>LETHEXA Support</strong><small>Get help with your account, scans, or privacy workflows.</small></div></div><a className="button button-primary full support-link" href="mailto:support@lethexa.example?subject=LETHEXA%20support">Contact support</a></Modal>}{profileDialog==="logout"&&<Modal title="Confirm Logout?" onClose={()=>setProfileDialog(null)}><p className="modal-copy">Are you sure you want to sign out of LETHEXA?</p><div className="dialog-actions"><button className="button button-outline" onClick={()=>setProfileDialog(null)}>Cancel</button><button className="button button-danger" onClick={async()=>{setProfileDialog(null);try{if(authUser)await fetch("/api/auth/logout",{method:"POST"})}catch{}finally{setAuthUser(null);setDemoWorkspaceOpen(false);setSection("Overview")}}}><LogOut size={15}/>Logout</button></div></Modal>}</div></aside>{mobileNav&&<button className="mobile-scrim" onClick={()=>setMobileNav(false)} aria-label="Close menu"/>}<div className="main-column"><header className="topbar"><button className="mobile-menu" onClick={()=>setMobileNav(true)} aria-label="Open navigation"><Menu size={20}/></button><div className="breadcrumbs"><span>{pageMap[section]}</span><ChevronRight size={13}/><strong>{review?"Review request":section}</strong></div><div className="top-actions"><div className="system-status"><span/>{authUser?"Authenticated admin session":"Synthetic demo mode"}</div><NotificationCenter onNavigate={nextSection=>{setSection(nextSection);setReview(null)}}/><button className="help-button" aria-label="Help Centre" onClick={()=>setHelpOpen(true)}><CircleHelp size={17}/></button><button className="user-chip" onClick={()=>setProfileMenuOpen(open=>!open)} aria-label="Open profile menu" aria-expanded={profileMenuOpen}><span className="profile-avatar">{adminInitials}</span><ChevronDown size={13}/></button></div></header><main className="content">{review?<Review request={review} onBack={()=>setReview(null)} onUpdate={status=>{setRequests(requests.map(r=>r.id===review.id?{...r,status}:r));setReview(null)}}/>:section==="Overview"?<Overview setSection={setSection} requests={requests}/>:section==="PII discovery"?<Discovery onScan={runScan} scanning={scanning} scanResult={scanResult} scanError={scanError}/>:section==="Data map"?<DataMap search={search} setSearch={setSearch} scanResult={scanResult}/>:section==="DSR requests"?<DsrRequests requests={requests} setRequests={setRequests} onReview={setReview}/>:section==="Audit log"?<AuditLog/>:section==="Evidence reports"?<Evidence requests={requests}/>:<SettingsPage profile={{name:adminName,email:adminEmail,role:adminRole,organization:selectedOrganization,initials:adminInitials}} onBack={()=>setSection("Overview")} onProfileChange={next=>{setAdminName(next.name);setAdminEmail(next.email);setAdminInitials(next.initials);setAdminRole(next.role);setSelectedOrganization(next.organization)}}/>}<footer className="app-footer"><span>LETHEXA <span className="footer-dot">·</span> {authUser?"Authenticated workspace":"Synthetic demo workspace"}</span><span><span className="footer-secure"><CircleHelp size={11}/>{authUser?"Authenticated admin session":"Demo mode · no authentication"} </span> <span className="footer-dot">·</span> Help center</span></footer></main></div>{helpOpen&&<HelpCentre onClose={()=>setHelpOpen(false)}/>}{upgradeOpen&&<Modal title="Upgrade discovery plan" onClose={()=>setUpgradeOpen(false)}><p className="modal-copy">Compare plans and choose a demo plan. Changes update this workspace only; no subscription or payment is created.</p><div className="plan-usage-summary"><div><span>Current plan</span><strong>{selectedPlan} Plan</strong></div><div><span>Credits allocated</span><strong>{allocatedCredits.toLocaleString()}</strong></div><div><span>Credits remaining</span><strong>{remainingCredits.toLocaleString()}</strong></div><div><span>Usage</span><strong>{usagePercent}%</strong></div></div><div className="upgrade-plan-grid">{plans.map(plan=><article className={cn("upgrade-plan-card",selectedPlan===plan.name&&"upgrade-plan-current")} key={plan.name}><div className="upgrade-plan-title"><h3>{plan.name}</h3>{selectedPlan===plan.name&&<Badge>Current plan</Badge>}</div><strong className="upgrade-credit-count">{plan.credits.toLocaleString()} <span>credits</span></strong><ul>{plan.features.map(feature=><li key={feature}><Check size={14}/>{feature}</li>)}</ul><button type="button" className={cn("button",selectedPlan===plan.name?"button-outline":"button-primary")} disabled={selectedPlan===plan.name} onClick={()=>setConfirmPlan(plan)}>{selectedPlan===plan.name?"Selected plan":"Select Plan"}</button></article>)}</div><div className="notice"><CircleHelp size={15}/>Demo-only plan selection. No billing or payment processing.</div><div className="dialog-actions"><button type="button" className="button button-outline" onClick={()=>setUpgradeOpen(false)}>Close</button></div></Modal>}{confirmPlan&&<Modal title="Confirm demo plan change" onClose={()=>setConfirmPlan(null)}><p className="modal-copy">Switch to the <strong>{confirmPlan.name} Plan</strong> with <strong>{confirmPlan.credits.toLocaleString()} discovery credits</strong>?</p><div className="notice"><CircleHelp size={15}/>This is a demo-only change. It will not create a real subscription or charge.</div><div className="dialog-actions"><button type="button" className="button button-outline" onClick={()=>setConfirmPlan(null)}>Cancel</button><button type="button" className="button button-primary" onClick={()=>{setSelectedPlan(confirmPlan.name);setAllocatedCredits(confirmPlan.credits);setConfirmPlan(null);setUpgradeOpen(false);setPlanNotice(`${confirmPlan.name} demo plan selected. No subscription or payment was created.`);window.setTimeout(()=>setPlanNotice(""),4500)}}>Confirm</button></div></Modal>}{planNotice&&<div className="settings-toast" role="status">{planNotice}</div>}</div>
 }
