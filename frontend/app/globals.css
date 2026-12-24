@@ -16,72 +16,469 @@ html{scroll-behavior:smooth;scroll-padding-top:12px}.lethexa-entry{--ink:#111a2e
 .org-menu-wrap,.notification-wrap{position:relative}.org-dropdown{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:40;padding:6px;background:#172740;border:1px solid #ffffff18;border-radius:10px;box-shadow:0 16px 36px #07132666;display:flex;flex-direction:column;gap:2px;animation:panel-in .16s ease-out}.org-dropdown button{display:flex;align-items:center;gap:9px;min-height:36px;padding:0 9px;border:0;border-radius:6px;background:transparent;color:#dce5f3;text-align:left;font-size:10px}.org-dropdown button:hover,.org-dropdown button:focus-visible{background:#ffffff12;color:#fff;outline:none}.notification-count{position:absolute;top:-4px;right:-5px;min-width:16px;height:16px;padding:0 4px;border:2px solid #fff;border-radius:99px;background:#e75564;color:#fff;font-size:8px;font-style:normal;font-weight:700;line-height:12px;text-align:center}.notification-panel{position:absolute;top:calc(100% + 12px);right:-58px;z-index:50;width:min(370px,calc(100vw - 28px));overflow:hidden;border:1px solid #e7ebf1;border-radius:12px;background:#fff;box-shadow:0 18px 50px #17274025;animation:panel-in .16s ease-out}.notification-head{display:flex;align-items:center;justify-content:space-between;padding:14px 15px;border-bottom:1px solid #edf0f4}.notification-head>div:first-child,.notification-head>div:last-child{display:flex;align-items:center;gap:9px}.notification-head strong{font-size:12px}.notification-head small{color:#7b8798;font-size:9px}.notification-head .text-link{font-size:9px}.notification-list{max-height:min(440px,65vh);overflow:auto}.notification-item{display:flex;align-items:flex-start;gap:10px;width:100%;padding:12px 14px;border:0;border-bottom:1px solid #f0f2f5;background:#fff;text-align:left}.notification-item:hover{background:#f8faff}.notification-unread{background:#f4f8ff}.notification-dot{flex:none;width:7px;height:7px;margin-top:4px;border-radius:50%;background:#3478f6}.notification-item:not(.notification-unread) .notification-dot{background:#cbd3df}.notification-body{display:grid;gap:5px}.notification-body strong{font-size:10px;color:#25344a}.notification-body small{font-size:9px;line-height:1.5;color:#778497}.notification-body time{font-size:8px;color:#9aa4b2}.notification-empty{display:grid;justify-items:center;gap:8px;padding:30px 16px;color:#8290a2;font-size:10px}.notification-empty svg{color:#a6b3c4}.notification-empty strong{color:#344054;font-size:11px}.sort-control{display:flex;align-items:center;gap:7px;color:#5a6b80}.sort-control .select-chip{max-width:235px}.help-search{width:100%;margin:2px 0 12px}.help-topic-list{max-height:min(440px,58vh);overflow:auto}.help-topic{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:12px 3px;border:0;border-bottom:1px solid #edf0f4;background:#fff;text-align:left}.help-topic:hover strong{color:#3478f6}.help-topic>span{display:grid;gap:5px}.help-topic strong{font-size:10px;color:#25344a}.help-topic small{font-size:9px;color:#8290a2;line-height:1.45}.help-topic>svg{flex:none;color:#8190a3}.help-article{display:grid;gap:14px}.help-article h3{margin:4px 0 0;color:#25344a;font-size:15px}.help-article p{margin:0;color:#65748a;font-size:11px;line-height:1.8}.member-list{display:grid;gap:8px}.member-row{display:flex;align-items:center;gap:10px;padding:9px;border:1px solid #edf0f4;border-radius:8px}.member-row>span:nth-child(2){display:grid;gap:4px;flex:1}.member-row strong{font-size:10px}.member-row small{font-size:9px;color:#8290a2}.subscription-summary{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #e9edf2;border-radius:9px}.subscription-summary>div{display:grid;gap:4px;flex:1}.subscription-summary strong{font-size:11px}.subscription-summary small{font-size:9px;color:#8290a2}.subscription-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:#fff5e7;color:#d28a26}.sort-control select{cursor:pointer}.org-dropdown button:active,.help-topic:active,.notification-item:active{transform:scale(.99)}@keyframes panel-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}@media(max-width:760px){.notification-panel{right:-42px;width:min(350px,calc(100vw - 20px))}.sort-control .select-chip{max-width:190px}.help-topic-list{max-height:55vh}}@media(prefers-reduced-motion:reduce){.org-dropdown,.notification-panel{animation:none}}
 
 
-/* Lethexa Official Brand Palette (from LETHEXA Logo) */
-.sidebar, .auth-left, .trust-card, .profile-dropdown {
-  background: linear-gradient(180deg, #050D1F 0%, #030917 100%) !important;
-}
-.page-heading h1, .panel-head h2, .breadcrumbs strong, .stat-value, td strong,
-.login-intro > h2, .login-card-heading h2, .account-dialog-profile strong,
-.organization-option strong, .support-card strong, .plan-usage-summary strong,
-.upgrade-plan-title h3, .upgrade-credit-count, .report-facts strong, .report-page-card h3 {
-  color: #050D1F;
-}
-.button-primary, .login-submit, .hero-cta, .settings-switch-on, .toggle-on {
-  background: linear-gradient(135deg, #00A8FF 0%, #0066FF 100%) !important;
-  border-color: #0077FF !important;
-  box-shadow: 0 2px 10px #00A8FF33 !important;
-}
-.button-primary:hover, .login-submit:hover, .hero-cta:hover {
-  background: linear-gradient(135deg, #00C2FF 0%, #0052CC 100%) !important;
-}
-.nav-active {
-  box-shadow: inset 2px 0 #00D4FF;
-  background: #00A8FF1a;
-  color: #ffffff;
-}
-.nav-active svg {
-  color: #00D4FF;
-}
-.text-link, .request-id, .settings-active,
-.report-page-count, .report-page-number, .report-page-card > svg, .login-link {
-  color: #0066FF;
-}
-.confidence-track i, .progress-track i, .plan-bar i, .timeline-dot {
-  background: linear-gradient(90deg, #0066FF 0%, #00D4FF 100%);
-}
-.badge-blue, .stat-icon.blue, .source-logo, .report-icon {
-  background: #EFF8FF;
-  color: #0077CC;
-}
-.notice, .scan-banner, .report-demo-note, .plan-usage-summary,
-.organization-option:hover, .organization-selected, .mini-row:hover,
-tbody tr:hover td, .settings-nav .settings-active, .auth-card-icon {
-  background: #EFF8FF !important;
-}
-.upgrade-plan-current {
-  border-color: #00A8FF;
-  box-shadow: 0 0 0 2px #00D4FF33;
-}
-.org-avatar {
-  background: linear-gradient(135deg, #00C2FF 0%, #0066FF 100%) !important;
+/* =========================================================================
+   LETHEXA Legal-Grade Design System
+   Palette:
+     - Deep Slate Navy     (#0F172A): sidebar, headers, dark text
+     - Electric Trust Blue (#2563EB): primary buttons & active tabs
+     - Cerulean Signal     (#0284C7): confidence bars & status badges
+     - Ice Tint Blue       (#EFF6FF): active DSR steps & highlighted rows
+   Craft rules: tabular-nums, balanced headings, explicit transitions,
+   crisp hairline borders, subtle neutral elevation, zero neon glow.
+   ========================================================================= */
+:root {
+  --navy: #0F172A;
+  --navy-elevated: #1E293B;
+  --navy-border: rgba(255, 255, 255, 0.08);
+  --trust-blue: #2563EB;
+  --trust-blue-hover: #1D4ED8;
+  --cerulean: #0284C7;
+  --cerulean-soft: #E0F2FE;
+  --ice-tint: #EFF6FF;
+  --canvas: #F8FAFC;
+  --surface: #FFFFFF;
+  --hairline: #E2E8F0;
+  --hairline-subtle: #F1F5F9;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 0 0 1px #E2E8F0;
+  --shadow-card-hover: 0 4px 12px rgba(15, 23, 42, 0.06), 0 0 0 1px #CBD5E1;
+  font-family: var(--font-inter), 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
-/* 3D-inspired landing hero from the supplied landing package. */
-.landing-3d{min-height:100svh;padding:0 24px 54px;background:radial-gradient(ellipse at 50% 44%,#0835707a 0%,#0418377a 34%,transparent 68%),linear-gradient(135deg,#020817 0%,#04132b 52%,#020817 100%)}
-.landing-3d::before{position:absolute;inset:0;z-index:-1;opacity:.22;background-image:radial-gradient(#39a4ff80 .7px,transparent .7px);background-size:26px 26px;mask-image:radial-gradient(ellipse at center,#000 8%,transparent 76%);content:""}
-.landing-3d::after{inset:0;height:auto;background:linear-gradient(90deg,#020817a6,transparent 22%,transparent 78%,#020817a6)}
-.landing-3d .landing-header{width:min(1180px,100%);height:82px;margin:0;align-self:center;justify-content:flex-end}
-.landing-3d .landing-grid{opacity:.12;background-size:70px 70px}
-.landing-watermark{position:absolute;z-index:0;top:48%;left:50%;width:min(590px,78vw);aspect-ratio:1;transform:translate(-50%,-50%);background:url('/lethexa-logo.webp') center/contain no-repeat;opacity:.075;filter:saturate(1.3) blur(.2px);pointer-events:none;mix-blend-mode:screen}
-.landing-circuit{position:absolute;top:18%;z-index:-1;width:18%;height:60%;opacity:.28;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0 50px,#168bff47 51px 52px,transparent 53px 100px);clip-path:polygon(0 0,70% 0,70% 12%,100% 12%,100% 15%,60% 15%,60% 3%,0 3%,0 100%)}
-.circuit-left{left:0}.circuit-right{right:0;transform:scaleX(-1)}
-.landing-3d .hero-content{justify-content:center;max-width:1000px;padding:12px 0 50px}
-.landing-3d .hero-eyebrow{margin:20px 0 22px;color:#a8c7ed;font-size:10px;letter-spacing:.28em}
-.landing-3d .hero-title{font-family:ui-sans-serif,system-ui,sans-serif;font-size:clamp(58px,10vw,104px);letter-spacing:.14em;text-indent:.14em;text-shadow:0 0 35px #47a0ff2e}
-.landing-3d .hero-tagline{margin-top:21px;color:#b9d6ff;font-size:clamp(12px,1.6vw,16px);letter-spacing:.34em}
-.landing-3d .hero-tagline i{padding:0 7px;color:#36baff;font-style:normal;text-shadow:0 0 12px #168bff}
-.landing-3d .hero-description{margin:20px 0 28px;color:#9fb1ca;font-size:13px}
-.landing-3d .hero-cta{min-width:150px;gap:17px;padding:15px 22px;border-color:#7dceff59;border-radius:9px;background:linear-gradient(135deg,#168bff,#0860d8)!important;box-shadow:0 8px 30px #0070ff47,inset 0 1px #ffffff40!important}
-.landing-3d .scroll-indicator{bottom:16px}
-@media(max-width:640px){.landing-3d{padding:0 18px 58px}.landing-3d .hero-content{padding:0 0 25px}.landing-3d .hero-title{font-size:clamp(43px,12vw,68px);letter-spacing:.09em;text-indent:.09em}.landing-3d .hero-eyebrow{font-size:8px;letter-spacing:.2em;margin-top:13px}.landing-3d .hero-tagline{letter-spacing:.19em}.landing-3d .hero-description{max-width:290px;line-height:1.7;font-size:12px}.landing-watermark{top:46%;width:95vw;opacity:.06}.landing-circuit{width:12%;opacity:.15}}
-@media(prefers-reduced-motion:reduce){.landing-3d .hero-content,.landing-3d .hero-title{animation:none!important}}
+body {
+  background: var(--canvas);
+  color: var(--text-primary);
+  font-family: var(--font-inter), 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+  color: var(--text-primary);
+}
+
+p {
+  text-wrap: pretty;
+}
+
+code, pre, .code-name {
+  font-family: var(--font-jetbrains-mono), 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+.stat-value, .donut-label strong, .confidence span, .nav-count,
+.badge, .activity-time, .upgrade-credit-count, td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus accessibility across all interactive controls */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--trust-blue);
+  outline-offset: 2px;
+}
+
+/* Deep Slate Navy structural chrome */
+.sidebar, .auth-left, .trust-card, .profile-dropdown, .org-dropdown {
+  background: var(--navy) !important;
+  border-color: var(--navy-border);
+}
+
+.sidebar {
+  border-right: 1px solid #1E293B;
+}
+
+.sidebar-brand {
+  border-bottom: 1px solid var(--navy-border);
+}
+
+.org-switch {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--navy-border);
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}
+
+.org-switch:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.org-avatar {
+  background: var(--trust-blue) !important;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.nav-group-label {
+  color: #64748B;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.nav-item {
+  color: #CBD5E1;
+  font-size: 12.5px;
+  font-weight: 500;
+  border-radius: 6px;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.nav-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #FFFFFF;
+}
+
+.nav-active {
+  background: var(--navy-elevated) !important;
+  color: #FFFFFF !important;
+  box-shadow: inset 3px 0 0 var(--trust-blue) !important;
+}
+
+.nav-active svg {
+  color: #60A5FA !important;
+}
+
+.nav-count {
+  background: rgba(37, 99, 235, 0.22);
+  color: #BFDBFE;
+  font-weight: 600;
+}
+
+.plan-card {
+  background: var(--navy-elevated);
+  border: 1px solid var(--navy-border);
+}
+
+.plan-bar {
+  background: #334155;
+}
+
+.plan-bar i {
+  background: var(--cerulean) !important;
+}
+
+.plan-card > button {
+  color: #93C5FD;
+}
+
+/* Light header & surfaces */
+.topbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.breadcrumbs {
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.breadcrumbs strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.page-heading h1 {
+  color: var(--text-primary);
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.page-heading p {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.eyebrow {
+  color: var(--cerulean);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+/* Flat crisp cards (border for structure, soft neutral shadow for lift) */
+.panel, .stat-card, .source-card {
+  background: var(--surface);
+  border: 0;
+  border-radius: 10px;
+  box-shadow: var(--shadow-card);
+  transition: box-shadow 160ms var(--ease-out);
+}
+
+.panel:hover, .source-card:hover {
+  box-shadow: var(--shadow-card-hover);
+}
+
+.panel-head h2 {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.panel-head p {
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.stat-label {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.stat-value {
+  color: var(--text-primary);
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.stat-delta {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+/* Primary Electric Trust Blue buttons (solid, authoritative, tactile press) */
+.button {
+  min-height: 36px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 110ms var(--ease-out);
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.button-primary, .login-submit, .hero-cta, .settings-switch-on, .toggle-on {
+  background: var(--trust-blue) !important;
+  border: 1px solid var(--trust-blue) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12) !important;
+}
+
+.button-primary:hover:not(:disabled),
+.login-submit:hover:not(:disabled),
+.hero-cta:hover:not(:disabled) {
+  background: var(--trust-blue-hover) !important;
+  border-color: var(--trust-blue-hover) !important;
+  filter: none !important;
+  transform: none;
+}
+
+.button-outline {
+  background: var(--surface);
+  border: 1px solid #CBD5E1;
+  color: var(--text-primary);
+}
+
+.button-outline:hover:not(:disabled) {
+  background: var(--canvas);
+  border-color: #94A3B8;
+}
+
+.button-danger {
+  background: #DC2626;
+  border-color: #DC2626;
+  color: #FFFFFF;
+}
+
+.button-danger:hover:not(:disabled) {
+  background: #B91C1C;
+  border-color: #B91C1C;
+}
+
+/* Cerulean Signal confidence bars, progress bars & status badges */
+.confidence-track, .progress-track {
+  background: #E2E8F0;
+  height: 5px;
+  border-radius: 99px;
+}
+
+.confidence-track i, .progress-track i, .timeline-dot {
+  background: var(--cerulean) !important;
+  border-radius: 99px;
+}
+
+.badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 99px;
+  letter-spacing: -0.005em;
+}
+
+.badge-blue {
+  background: var(--cerulean-soft);
+  color: var(--cerulean);
+}
+
+.badge-green {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.badge-amber {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.badge-rose {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.stat-icon.blue, .source-logo, .report-icon, .auth-card-icon {
+  background: var(--ice-tint) !important;
+  color: var(--trust-blue) !important;
+}
+
+/* Ice Tint Blue active steps, callouts & highlighted table rows */
+.notice, .scan-banner, .report-demo-note, .plan-usage-summary {
+  background: var(--ice-tint) !important;
+  border: 1px solid #BFDBFE;
+  color: #1E3A8A;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.notice svg, .scan-banner svg {
+  color: var(--cerulean);
+}
+
+th {
+  background: var(--canvas);
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0 14px;
+}
+
+td {
+  border-bottom: 1px solid var(--hairline-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  padding: 10px 14px;
+}
+
+td strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+tbody tr {
+  transition: background-color 110ms var(--ease-out);
+}
+
+tbody tr:hover td,
+.mini-row:hover,
+.organization-option:hover,
+.organization-selected,
+.settings-nav .settings-active {
+  background: var(--ice-tint) !important;
+}
+
+.text-link, .request-id, .settings-active,
+.report-page-count, .report-page-number, .report-page-card > svg, .login-link {
+  color: var(--trust-blue);
+}
+
+.form-label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.form-label input, .form-label select, .select-chip, .search-box {
+  border: 1px solid #CBD5E1;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  background: var(--surface);
+  transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}
+
+.form-label input:focus, .form-label select:focus {
+  border-color: var(--trust-blue);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.upgrade-plan-current {
+  border-color: var(--trust-blue);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+}
+
+/* Calm, authoritative landing hero in Deep Slate Navy (zero neon bloom) */
+.landing-3d {
+  min-height: 100svh;
+  padding: 0 24px 54px;
+  background: var(--navy);
+}
+.landing-3d::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.18;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.45) 0.75px, transparent 0.75px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(ellipse at center, #000 10%, transparent 72%);
+  content: "";
+}
+.landing-3d::after {
+  inset: 0;
+  height: auto;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.35), transparent 35%, rgba(15, 23, 42, 0.8));
+}
+.landing-3d .landing-header { width: min(1180px, 100%); height: 80px; margin: 0; align-self: center; justify-content: flex-end; }
+.landing-3d .landing-grid { opacity: 0.06; background-size: 64px 64px; }
+.landing-watermark {
+  position: absolute; z-index: 0; top: 48%; left: 50%; width: min(560px, 74vw); aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: url('/lethexa-logo.webp') center/contain no-repeat;
+  opacity: 0.05; pointer-events: none; mix-blend-mode: screen;
+}
+.landing-circuit { display: none; }
+.landing-3d .hero-content { justify-content: center; max-width: 960px; padding: 12px 0 48px; }
+.landing-3d .hero-eyebrow { margin: 20px 0 18px; color: #94A3B8; font-size: 11px; letter-spacing: 0.18em; }
+.landing-3d .hero-title {
+  font-family: var(--font-inter), 'Inter', ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(54px, 9.5vw, 96px);
+  letter-spacing: 0.1em; text-indent: 0.1em;
+  color: #FFFFFF; text-shadow: none;
+}
+.landing-3d .hero-tagline { margin-top: 18px; color: #CBD5E1; font-size: clamp(13px, 1.6vw, 17px); letter-spacing: 0.18em; font-weight: 500; }
+.landing-3d .hero-tagline i { padding: 0 7px; color: var(--cerulean); font-style: normal; text-shadow: none; }
+.landing-3d .hero-description { margin: 18px 0 28px; color: #94A3B8; font-size: 14px; }
+.landing-3d .hero-cta {
+  min-width: 156px; gap: 14px; padding: 13px 22px;
+  border-radius: 8px; background: var(--trust-blue) !important;
+  border-color: var(--trust-blue) !important;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28) !important;
+}
+.landing-3d .scroll-indicator { bottom: 18px; }
+@media (max-width: 640px) {
+  .landing-3d { padding: 0 18px 56px; }
+  .landing-3d .hero-content { padding: 0 0 24px; }
+  .landing-3d .hero-title { font-size: clamp(40px, 12vw, 64px); letter-spacing: 0.06em; text-indent: 0.06em; }
+  .landing-3d .hero-eyebrow { font-size: 9px; letter-spacing: 0.14em; margin-top: 12px; }
+  .landing-3d .hero-tagline { letter-spacing: 0.12em; }
+  .landing-3d .hero-description { max-width: 300px; line-height: 1.65; font-size: 13px; }
+  .landing-watermark { top: 46%; width: 92vw; opacity: 0.04; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-3d .hero-content, .landing-3d .hero-title { animation: none !important; }
+  .button { transition: none !important; }
+}
