@@ -235,7 +235,7 @@ We prefer engineering transparency over hype:
 
 ## Team
 
-Built by **Team 08/8** — Kanai Das (Product & Project Lead), Youraj Singh (Backend & Connectors), Mahathi Lokesh (Detection & AI/Data), and Sampurn Alok (Frontend, Security & Privacy).
+Built by — Kanai Das (Product & Project Lead), Youraj Singh (Backend & Connectors), and Sampurn Alok (Frontend, Security & Privacy).
 
 ---
 
