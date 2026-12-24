@@ -20,6 +20,9 @@ jobs:
           pip install -r backend/requirements.txt
           pip install pytest httpx
       - name: Run full pytest suite (QA-01..QA-09)
+        env:
+          JWT_SECRET: ci-test-jwt-secret-key-not-for-production-use
+          HMAC_SUBJECT_KEY: ci-test-hmac-key-not-for-production-use
         run: pytest -v --tb=short
       - name: Verify detector precision & recall targets
         run: python -m detectors.accuracy_check
