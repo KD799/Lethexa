@@ -10,7 +10,7 @@
 
 [![Backend Tests](https://img.shields.io/badge/backend%20tests-45%20passed-00A8FF?style=flat-square)](#verified-metrics--release-gates)
 [![Detector Tests](https://img.shields.io/badge/detector%20tests-101%20passed-00D4FF?style=flat-square)](#verified-metrics--release-gates)
-[![Synthetic Benchmark](https://img.shields.io/badge/PII%20precision%20%2F%20recall-100%25%20%2F%20100%25-10B981?style=flat-square)](docs/accuracy-report.md)
+[![Synthetic Benchmark](https://img.shields.io/badge/PII%20precision%20%2F%20recall-100%25%20%2F%20100%25-10B981?style=flat-square)](#detector-accuracy--threshold-sensitivity)
 [![Stack](https://img.shields.io/badge/stack-FastAPI%20%7C%20Next.js%20%7C%20PostgreSQL%20%7C%20pgvector-050D1F?style=flat-square)](#tech-stack)
 
 </div>
@@ -90,7 +90,46 @@ All metrics below are generated from synthetic test datasets (zero real customer
 | Live `pgvector` Erasure & Canary Probe | 0 residual hits | **Verified live on Supabase** | UI → **AI / RAG** (`FR-13`) |
 | Frontend TypeScript Check | 0 errors | **0 errors** | `npx tsc --noEmit` |
 
-> See [docs/accuracy-report.md](docs/accuracy-report.md) for the full per-category breakdown and threshold sensitivity sweep (`5%`–`90%`). Note: the default column match threshold is currently `90%` (`DEFAULT_MIN_RATIO = 0.9`); mixed/noisy columns can pass an explicit `min_ratio` (e.g., `0.30`).
+---
+
+## Detector Accuracy & Threshold Sensitivity
+
+Measured on a deterministic synthetic dataset (`seed 2026`, `200` customers, `10` tables, `62` columns — `16` hold PII). All results are based on synthetic data and do not represent real-world detection accuracy.
+
+### Per-Category Breakdown (`DEFAULT_MIN_RATIO = 0.9` / `90%`)
+
+| Category | Found | Missed | Wrong | Precision | Recall | Values Detected |
+|---|---:|---:|---:|---:|---:|---:|
+| `EMAIL` | 3 | 0 | 0 | 100.0% | 100.0% | 100.0% |
+| `PHONE` | 4 | 0 | 0 | 100.0% | 100.0% | 100.0% |
+| `PAN` | 2 | 0 | 0 | 100.0% | 100.0% | 100.0% |
+| `AADHAAR` | 1 | 0 | 0 | 100.0% | 100.0% | 100.0% |
+| `CREDIT_CARD` | 1 | 0 | 0 | 100.0% | 100.0% | 100.0% |
+| `IP_ADDRESS` | 1 | 0 | 0 | 100.0% | 100.0% | 100.0% |
+| `DATE_OF_BIRTH` | 1 | 0 | 0 | 100.0% | 100.0% | n/a (uses column name) |
+| `NAME` | 2 | 0 | 0 | 100.0% | 100.0% | 100.0% |
+| `ADDRESS` | 1 | 0 | 0 | 100.0% | 100.0% | 100.0% |
+
+### Look-Alike Columns Filtered Out
+
+| Column | Values Flagged | Checked | Share |
+|---|---:|---:|---:|
+| `payments.payment_ref` | 31 | 301 | 10.3% |
+| `delivery_logs.tracking_number` | 27 | 301 | 9.0% |
+
+### Threshold Sensitivity Sweep
+
+| Threshold | Precision | Recall | Wrong Flags | Missed |
+|---|---:|---:|---:|---:|
+| 5% | 88.9% | 100.0% | 2 | 0 |
+| 10% | 94.1% | 100.0% | 1 | 0 |
+| 20% | 100.0% | 100.0% | 0 | 0 |
+| 30% | 100.0% | 100.0% | 0 | 0 |
+| 50% | 100.0% | 100.0% | 0 | 0 |
+| 70% | 100.0% | 100.0% | 0 | 0 |
+| **90% (current)** | **100.0%** | **100.0%** | **0** | **0** |
+
+> For mixed or noisy real-world columns (where fewer than 90% of non-empty values match PII), pass an explicit `min_ratio` (e.g., `0.30`) to `classify_column(...)`.
 
 ---
 
@@ -123,7 +162,6 @@ Lethexa/
 ├── detectors/              # Multi-signal classifier, rules (Luhn/Verhoeff), NER fallback
 ├── scanner/                # Reservoir-sampled DB & S3 scanner + FK subject locator
 ├── data/                   # Synthetic schema & deterministic seed generator
-├── docs/                   # accuracy-report.md, demo-runbook.md, pitch-deck.md
 ├── frontend/               # Next.js admin console (Data Map, DSRs, AI/RAG, Org & Billing)
 └── infra/                  # VPC deployment checklist & container tooling
 ```
@@ -161,7 +199,7 @@ Open **http://localhost:3000**.
 .\.venv\Scripts\python.exe -m pytest detectors\tests -q
 .\.venv\Scripts\python.exe backend\scripts\check_zero_raw_pii.py
 .\.venv\Scripts\python.exe backend\scripts\check_audit_chain.py
-.\.venv\Scripts\python.exe -m detectors.accuracy_check --write docs/accuracy-report.md
+.\.venv\Scripts\python.exe -m detectors.accuracy_check
 ```
 
 ---
@@ -201,4 +239,4 @@ Built by **Team 08/8** — Kanai Das (Product & Project Lead), Youraj Singh (Bac
 
 ---
 
-*For internal documentation, demo scripts, and architecture notes, see [docs/](docs/).*
+*Synthetic benchmark data only. Internal planning documents and `.env` secrets are intentionally excluded from this public repository.*
