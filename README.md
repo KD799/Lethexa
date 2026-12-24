@@ -239,4 +239,3 @@ Built by **Team 08/8** — Kanai Das (Product & Project Lead), Youraj Singh (Bac
 
 ---
 
-*Synthetic benchmark data only. Internal planning documents and `.env` secrets are intentionally excluded from this public repository.*
