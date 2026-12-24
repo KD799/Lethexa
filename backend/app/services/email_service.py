@@ -16,9 +16,9 @@ class EmailDeliveryError(Exception):
 def send_otp_email(recipient: str, otp: str):
     host = os.getenv("SMTP_HOST", "smtp.gmail.com")
     port = int(os.getenv("SMTP_PORT", "587"))
-    username = os.getenv("SMTP_USERNAME")
-    password = os.getenv("SMTP_PASSWORD")
-    sender = os.getenv("SMTP_FROM_EMAIL", username)
+    username = os.getenv("SMTP_USERNAME", "").strip()
+    password = os.getenv("SMTP_PASSWORD", "").replace(" ", "").strip()
+    sender = os.getenv("SMTP_FROM_EMAIL", username).strip()
 
     if not username or not password or not sender:
         raise EmailDeliveryError(

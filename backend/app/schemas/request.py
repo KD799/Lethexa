@@ -9,6 +9,7 @@ class RequestCreate(BaseModel):
     email: str = Field(min_length=5, max_length=254)
 
     request_type: Literal["access", "deletion"]
+    jurisdiction: Literal["GDPR", "DPDP"] = "GDPR"
 
     @field_validator("full_name")
     @classmethod
@@ -22,15 +23,20 @@ class RequestCreate(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def validate_email(cls, value):
-        value = value.strip().lower()
+    def validate_email_or_phone(cls, value):
+        value = value.strip()
+        lower = value.lower()
 
-        pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+        email_pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+        digits = re.sub(r"[\s\-()]+", "", value)
+        phone_pattern = r"^\+?[0-9]{10,15}$"
 
-        if not re.match(pattern, value):
-            raise ValueError("Invalid email address")
+        if re.match(email_pattern, lower):
+            return lower
+        if re.match(phone_pattern, digits):
+            return digits
 
-        return value
+        raise ValueError("Enter a valid email address or phone number (10-15 digits)")
 
 
 class RequestResponse(BaseModel):

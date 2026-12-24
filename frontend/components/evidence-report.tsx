@@ -21,6 +21,27 @@ export function EvidenceReport({ requests }: { requests: RequestRecord[] }) {
 
   async function buildPdf() {
     if (!request) return
+    try {
+      const response = await fetch(`/api/reports/${encodeURIComponent(request.id)}/pdf`, {
+        method: "GET",
+        cache: "no-store",
+      })
+      if (response.ok && response.headers.get("content-type")?.includes("application/pdf")) {
+        const blob = await response.blob()
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement("a")
+        link.href = url
+        link.download = `lethexa-evidence-${request.id}.pdf`
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        URL.revokeObjectURL(url)
+        setReportRef(`BACKEND-${request.id}`)
+        return
+      }
+    } catch {
+      // Fall back to local synthetic preview PDF when backend is unavailable
+    }
     const { jsPDF } = await import("jspdf")
     const pdf = new jsPDF({ unit: "mm", format: "a4" })
     const ref = reportId()

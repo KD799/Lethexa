@@ -6,7 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from app.core.security import require_admin
+from app.core.security import require_roles
 from app.database import get_app_connection
 from app.services.persistence import append_audit_event
 
@@ -35,7 +35,9 @@ class FindingReviewUpsert(BaseModel):
 
 
 @router.get("/finding-reviews")
-def list_finding_reviews(current_user=Depends(require_admin)):
+def list_finding_reviews(
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR", "VIEWER")),
+):
     with get_app_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute(
@@ -52,7 +54,10 @@ def list_finding_reviews(current_user=Depends(require_admin)):
 
 
 @router.post("/finding-reviews")
-def upsert_finding_review(payload: FindingReviewUpsert, current_user=Depends(require_admin)):
+def upsert_finding_review(
+    payload: FindingReviewUpsert,
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR")),
+):
     try:
         with get_app_connection() as conn:
             with conn.cursor() as cursor:

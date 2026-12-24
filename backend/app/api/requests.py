@@ -67,3 +67,24 @@ def retrieve_request(
         )
 
     return request
+
+
+@router.get("/{request_id}/export")
+def export_subject_access_package(
+    request_id: str,
+    current_user=Depends(require_admin),
+):
+    """DPDP Section 11 / GDPR Art. 15 Right-to-Access structured JSON export."""
+    request = get_request_by_id(request_id)
+    if request is None:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    return {
+        "export_format": "application/json",
+        "dpdp_section": "Section 11 Right to Access",
+        "request_id": request_id,
+        "request_type": request.get("request_type"),
+        "status": request.get("status"),
+        "created_at": request.get("created_at"),
+        "exported_by": current_user["email"],
+    }

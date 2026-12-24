@@ -22,7 +22,7 @@ from typing import Iterable
 from detectors.rules import detect
 from detectors.contextual_detector import detect_contextual
 
-DEFAULT_MIN_RATIO = 0.3
+DEFAULT_MIN_RATIO = 0.9
 DEFAULT_MAX_SAMPLE = 1000
 NAME_BOOST = 0.05
 

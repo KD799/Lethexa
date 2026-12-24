@@ -7,27 +7,14 @@ export const metadata: Metadata = {
   description: 'Discover personal data, orchestrate data subject requests, and maintain a complete privacy audit trail with LETHEXA.',
   generator: 'v0.app',
   icons: {
-    icon: [
-      {
-        url: '/icon-light-32x32.png',
-        media: '(prefers-color-scheme: light)',
-      },
-      {
-        url: '/icon-dark-32x32.png',
-        media: '(prefers-color-scheme: dark)',
-      },
-      {
-        url: '/icon.svg',
-        type: 'image/svg+xml',
-      },
-    ],
-    apple: '/apple-icon.png',
+    icon: '/lethexa-logo.png',
+    apple: '/lethexa-logo.png',
   },
 }
 
 export const viewport: Viewport = {
   colorScheme: 'light',
-  themeColor: '#101d32',
+  themeColor: '#050D1F',
 }
 
 export default function RootLayout({

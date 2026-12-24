@@ -1,11 +1,92 @@
 services:
-  source-db:
-    image: postgres:16
+  lethexa_app_db:
+    image: postgres:17-alpine
+    container_name: lethexa_app_db
     environment:
-      POSTGRES_DB: ${SOURCE_DB}
-      POSTGRES_USER: ${SOURCE_ADMIN_USER}
-      POSTGRES_PASSWORD: ${SOURCE_ADMIN_PASSWORD}
+      POSTGRES_DB: ${APP_DB_NAME:-lethexa_app}
+      POSTGRES_USER: ${APP_DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:-lethexa_app_password}
     ports:
-      - "${SOURCE_PORT}:5432"
+      - "${APP_DB_PORT:-5432}:5432"
     volumes:
+      - app_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${APP_DB_USER:-postgres} -d ${APP_DB_NAME:-lethexa_app}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - lethexa_net
+
+  source-db:
+    image: pgvector/pgvector:pg17
+    container_name: target_sim_db
+    environment:
+      POSTGRES_DB: ${SOURCE_DB:-lethexa_source}
+      POSTGRES_USER: ${SOURCE_ADMIN_USER:-postgres}
+      POSTGRES_PASSWORD: ${SOURCE_ADMIN_PASSWORD:-lethexa_source_password}
+    ports:
+      - "${SOURCE_PORT:-5433}:5432"
+    volumes:
+      - target_data:/var/lib/postgresql/data
       - ./data/synthetic.sql:/docker-entrypoint-initdb.d/01_synthetic.sql:ro
+      - ./infra/init_target_db.sql:/docker-entrypoint-initdb.d/02_pgvector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SOURCE_ADMIN_USER:-postgres} -d ${SOURCE_DB:-lethexa_source}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - lethexa_net
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: lethexa_backend
+    environment:
+      APP_DB_HOST: lethexa_app_db
+      APP_DB_PORT: 5432
+      APP_DB_NAME: ${APP_DB_NAME:-lethexa_app}
+      APP_DB_USER: ${APP_DB_USER:-postgres}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-lethexa_app_password}
+      SOURCE_HOST: source-db
+      SOURCE_PORT: 5432
+      SOURCE_DB: ${SOURCE_DB:-lethexa_source}
+      SOURCE_READER_USER: ${SOURCE_READER_USER:-postgres}
+      SOURCE_READER_PASSWORD: ${SOURCE_READER_PASSWORD:-lethexa_source_password}
+      SOURCE_EXECUTOR_USER: ${SOURCE_EXECUTOR_USER:-postgres}
+      SOURCE_EXECUTOR_PASSWORD: ${SOURCE_EXECUTOR_PASSWORD:-lethexa_source_password}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-vpc-production}
+      CONSENT_WEBHOOK_KEY: ${CONSENT_WEBHOOK_KEY:-change-me-webhook-key}
+    ports:
+      - "8000:8000"
+    depends_on:
+      lethexa_app_db:
+        condition: service_healthy
+      source-db:
+        condition: service_healthy
+    networks:
+      - lethexa_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: lethexa_frontend
+    environment:
+      LETHEXA_API_URL: http://backend:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - lethexa_net
+
+networks:
+  lethexa_net:
+    driver: bridge
+
+volumes:
+  app_data:
+  target_data:

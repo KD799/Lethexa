@@ -50,7 +50,7 @@ class ColumnClassifierTests(unittest.TestCase):
 
     def test_mixed_column_reports_both_categories(self):
         values = emails(10) + phones(10)
-        self.assertEqual(set(categories(classify_column("contact", values))), {"EMAIL", "PHONE"})
+        self.assertEqual(set(categories(classify_column("contact", values, min_ratio=0.30))), {"EMAIL", "PHONE"})
 
     def test_column_without_pii(self):
         values = ["Bengaluru", "Mumbai", "Delhi", "Pune"] * 10
@@ -77,23 +77,23 @@ class ColumnClassifierTests(unittest.TestCase):
 
     def test_confidence_drops_when_only_some_values_match(self):
         all_match = classify_column("x", emails(10))[0].confidence
-        half_match = classify_column("x", emails(5) + ["hello"] * 5)[0].confidence
+        half_match = classify_column("x", emails(5) + ["hello"] * 5, min_ratio=0.30)[0].confidence
         self.assertLess(half_match, all_match)
 
     def test_column_name_hint_boosts_confidence(self):
         half = emails(5) + ["hello"] * 5
-        plain = classify_column("data", half)[0]
-        hinted = classify_column("customer_email", half)[0]
+        plain = classify_column("data", half, min_ratio=0.30)[0]
+        hinted = classify_column("customer_email", half, min_ratio=0.30)[0]
         self.assertGreater(hinted.confidence, plain.confidence)
         self.assertIn("column name also suggests", hinted.reason)
 
     def test_name_hint_works_with_camel_case(self):
         half = emails(5) + ["hello"] * 5
-        self.assertIn("column name also suggests", classify_column("customerEmail", half)[0].reason)
+        self.assertIn("column name also suggests", classify_column("customerEmail", half, min_ratio=0.30)[0].reason)
 
     def test_pan_hint_is_not_triggered_by_company(self):
         values = ["ABCPE1234F"] * 5 + ["hello"] * 5
-        findings = classify_column("company", values)
+        findings = classify_column("company", values, min_ratio=0.30)
         self.assertNotIn("column name also suggests", findings[0].reason)
 
     def test_name_hint_alone_does_not_create_a_finding(self):

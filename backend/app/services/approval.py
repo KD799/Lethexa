@@ -6,6 +6,7 @@ from app.services.audit_logger import record_audit_event
 from app.services.persistence import (
     save_approval,
     get_approval as get_persisted_approval,
+    get_verification as get_persisted_verification,
     update_request_status,
 )
 
@@ -21,17 +22,52 @@ def process_approval(request_id: str, approval_data, reviewer):
 
     # Server-side role verification
     if reviewer.get("role") != "admin":
-        return None, "Only administrators can review deletion plans"
+        return None, "FORBIDDEN: Only administrators can review deletion plans"
 
     # Identity comes from the authenticated account
     reviewer_id = reviewer["email"]
+    reviewer_user_id = reviewer.get("user_id")
     reviewer_role = reviewer["role"]
 
-    if (
-        reviewer_id.strip().lower()
-        == request_record["email"].strip().lower()
-    ):
-        return None, "Requester cannot approve their own deletion request"
+    reviewer_identities = {
+        str(val).strip().lower()
+        for val in (reviewer_id, reviewer_user_id)
+        if val
+    }
+
+    verification_row = get_persisted_verification(request_id) or {}
+    verification_data = verification_row.get("verification_data") or {}
+    if not isinstance(verification_data, dict):
+        verification_data = {}
+
+    conflicting_identities = {
+        str(val).strip().lower()
+        for val in (
+            request_record.get("email"),
+            request_record.get("created_by"),
+            verification_row.get("verified_by"),
+            verification_data.get("verified_by"),
+        )
+        if val
+    }
+
+    if reviewer_identities & conflicting_identities:
+        try:
+            record_audit_event(
+                request_id=request_id,
+                action="APPROVAL_BLOCKED_FOUR_EYES",
+                actor=reviewer_id,
+                details={
+                    "reason": "Four-eyes separation of duties violated",
+                },
+            )
+        except Exception:
+            pass
+        return (
+            None,
+            "FORBIDDEN: Four-eyes separation of duties violated: "
+            "creator, verifier, or subject cannot approve",
+        )
 
     if request_record.get("request_type") != "deletion":
         return None, "Only deletion requests can be approved"

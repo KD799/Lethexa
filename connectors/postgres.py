@@ -40,7 +40,8 @@ class PostgresConnector:
         if self._conn is not None and not self._conn.closed:
             return
         c = self._config
-        self._conn = psycopg.connect(
+        is_local = c.host.strip().lower() in {"127.0.0.1", "localhost", "::1", "source-db"}
+        connect_kwargs = dict(
             host=c.host, port=c.port, dbname=c.dbname,
             user=c.user, password=c.password,
             connect_timeout=c.connect_timeout,
@@ -52,6 +53,9 @@ class PostgresConnector:
             ),
             autocommit=True,
         )
+        if not is_local:
+            connect_kwargs["sslmode"] = "require"
+        self._conn = psycopg.connect(**connect_kwargs)
 
     def close(self) -> None:
         if self._conn is not None and not self._conn.closed:

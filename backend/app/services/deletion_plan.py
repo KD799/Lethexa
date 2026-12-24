@@ -1,4 +1,4 @@
-﻿
+
 import sys
 from pathlib import Path
 
@@ -185,17 +185,53 @@ def generate_deletion_plan(request_id: str):
         # STEP 5: BUILD DELETION PREVIEW
         # ======================================
 
+        TABLE_RETENTION_POLICIES = {
+            "payments": "MASK_ANONYMIZE",
+        }
+
+        RULE_8_3_RETENTION_TABLES = {
+            "app_logs": (
+                "DPDP Rule 8(3) requires retaining personal data, traffic data, "
+                "and processing logs for at least 1 year for specified purposes. "
+                "Confirm with legal counsel before hard deletion."
+            ),
+            "delivery_logs": (
+                "DPDP Rule 8(3) may require retaining processing/delivery logs "
+                "for at least 1 year. Confirm with legal counsel before hard deletion."
+            ),
+        }
+
         preview_records = []
+        retention_warnings = []
 
         for record in expanded_records:
+            table_name = record["table"]
+            retention_policy = TABLE_RETENTION_POLICIES.get(
+                table_name,
+                "HARD_DELETE",
+            )
+            proposed_action = (
+                "MASK_ANONYMIZE"
+                if retention_policy == "MASK_ANONYMIZE"
+                else "DELETE"
+            )
+            rule_warning = RULE_8_3_RETENTION_TABLES.get(table_name)
+            if rule_warning and table_name not in {w["table"] for w in retention_warnings}:
+                retention_warnings.append({
+                    "table": table_name,
+                    "rule": "DPDP Rule 8(3)",
+                    "warning": rule_warning,
+                })
 
             preview_records.append({
                 "system": "PostgreSQL",
-                "table": record["table"],
+                "table": table_name,
                 "record_reference": record["record_reference"],
                 "related_record": record["related_record"],
                 "deletion_order": record["deletion_order"],
-                "proposed_action": "DELETE",
+                "retention_policy": retention_policy,
+                "proposed_action": proposed_action,
+                "retention_warning": rule_warning,
             })
 
         deletion_plan = {
@@ -205,6 +241,7 @@ def generate_deletion_plan(request_id: str):
             "total_records_to_delete": len(preview_records),
             "previewed_records": len(preview_records),
             "records_truncated": False,
+            "retention_warnings": retention_warnings,
             "records": preview_records,
             "dry_run": True,
             "message": (

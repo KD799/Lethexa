@@ -48,7 +48,7 @@ from detectors.rules import detect
 
 
 TARGET_PRECISION = 0.90
-TARGET_RECALL = 0.80
+TARGET_RECALL = 0.85
 
 SWEEP_RATIOS = [
     0.05,

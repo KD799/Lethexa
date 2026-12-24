@@ -22,7 +22,7 @@ def test_email_values_detected_without_email_column_name():
         + [f"ordinary_value_{i}" for i in range(60)]
     )
 
-    findings = classify_column("description", values)
+    findings = classify_column("description", values, min_ratio=0.30)
 
     assert "EMAIL" in _categories(findings)
 
@@ -79,6 +79,6 @@ def test_plain_email_values_inside_sentences_are_not_detected():
         "Reach user@example.org for assistance",
     ] * 50
 
-    findings = classify_column("description", values)
+    findings = classify_column("description", values, min_ratio=0.30)
 
     assert "EMAIL" not in _categories(findings)

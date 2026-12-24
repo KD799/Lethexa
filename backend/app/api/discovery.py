@@ -11,8 +11,13 @@ from pathlib import Path
 from dotenv import load_dotenv
 from psycopg import Error as PostgresError
 
-from app.core.security import require_admin
+from app.core.security import require_roles
 from app.services.s3_pii_scanner import detect_pii
+from app.services.scan_history import (
+    get_latest_findings,
+    list_scan_runs,
+    persist_scan_run,
+)
 from app.connectors.s3_connector import S3Connector
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -26,6 +31,7 @@ from connectors.config import PostgresConfig
 from connectors.postgres import PostgresConnector
 from scanner.scan import scan_database
 from scanner.locate import locate_subject
+from detectors.ner_detector import detect_unstructured_pii
 
 router = APIRouter(
     prefix="/discovery",
@@ -35,6 +41,10 @@ router = APIRouter(
 
 class PIIScanRequest(BaseModel):
     text: str = Field(min_length=1, max_length=100000)
+
+
+class UnstructuredScanRequest(BaseModel):
+    texts: list[str] = Field(min_length=1, max_length=200)
 
 
 class S3ScanRequest(BaseModel):
@@ -95,7 +105,7 @@ class LocateRequest(BaseModel):
 @router.post("/scan")
 def scan_pii(
     request: PIIScanRequest,
-    current_user=Depends(require_admin),
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR")),
 ):
     result = detect_pii(request.text)
 
@@ -106,10 +116,45 @@ def scan_pii(
     }
 
 
+@router.post("/unstructured-scan")
+def scan_unstructured_pii(
+    request: UnstructuredScanRequest,
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR")),
+):
+    """Scan free-text strings using Presidio NER with regex fallback (NFR 5.3)."""
+    result = detect_unstructured_pii(request.texts)
+    return {
+        "module": "LETHEXA Unstructured NER Discovery",
+        "scan_status": "completed",
+        "engine": result["engine"],
+        "texts_received": len(request.texts),
+        "findings": result["findings"],
+    }
+
+
+@router.get("/scan-history")
+def get_scan_history(
+    source_id: Optional[str] = None,
+    limit: int = 20,
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR", "VIEWER")),
+):
+    """Return recent persisted PII discovery scan runs (metadata only)."""
+    return list_scan_runs(source_id=source_id, limit=limit)
+
+
+@router.get("/findings/latest")
+def get_latest_scan_findings(
+    source_id: Optional[str] = None,
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR", "VIEWER")),
+):
+    """Return the latest persisted scan run and its findings for the Data Map."""
+    return get_latest_findings(source_id=source_id)
+
+
 @router.post("/s3-scan")
 def scan_s3_bucket(
     request: S3ScanRequest,
-    current_user=Depends(require_admin),
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR")),
 ):
     connector = S3Connector(endpoint_url=request.endpoint_url)
 
@@ -179,7 +224,7 @@ def scan_s3_bucket(
 
 @router.post("/database-scan")
 def scan_source_database(
-    current_user=Depends(require_admin),
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR")),
 ):
     start_time = time.perf_counter()
 
@@ -219,8 +264,25 @@ def scan_source_database(
                 for finding in findings
             })
 
+            duration = round(time.perf_counter() - start_time, 2)
+            findings_payload = [asdict(finding) for finding in findings]
+            scan_id = persist_scan_run(
+                source_id=None,
+                source_name="configured-postgresql",
+                source_type="POSTGRES",
+                org_id=current_user.get("org_id") if isinstance(current_user, dict) else None,
+                actor_email=current_user.get("email", "unknown") if isinstance(current_user, dict) else "unknown",
+                tables_scanned=tables_scanned,
+                columns_scanned=columns_scanned,
+                findings=findings_payload,
+                sample_size=100,
+                duration_seconds=duration,
+                read_only_verified=True,
+            )
+
             return {
                 "module": "LETHEXA PostgreSQL Discovery",
+                "scan_id": scan_id,
                 "scan_status": "completed",
                 "schema": "public",
                 "read_only_verified": True,
@@ -229,12 +291,8 @@ def scan_source_database(
                 "findings_count": len(findings),
                 "flagged_columns_count": flagged_columns,
                 "sample_size": 100,
-                "duration_seconds": round(
-                    time.perf_counter() - start_time, 2
-                ),
-                "findings": [
-                    asdict(finding) for finding in findings
-                ],
+                "duration_seconds": duration,
+                "findings": findings_payload,
             }
 
     except HTTPException:
@@ -264,7 +322,7 @@ def scan_source_database(
 @router.post("/locate")
 def locate_pii_subject(
     request: LocateRequest,
-    current_user=Depends(require_admin),
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR")),
 ):
     try:
         with PostgresConnector(PostgresConfig.from_env()) as db:

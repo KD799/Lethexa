@@ -1,7 +1,7 @@
 
 from fastapi import APIRouter, HTTPException, Depends
 
-from app.core.security import require_admin
+from app.core.security import require_roles
 
 from app.services.deletion_plan import (
     generate_deletion_plan,
@@ -22,7 +22,7 @@ router = APIRouter(
 @router.post("/{request_id}/preview")
 def create_deletion_preview(
     request_id: str,
-    current_user=Depends(require_admin),
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR")),
 ):
     plan, error = generate_deletion_plan(request_id)
 
@@ -38,7 +38,7 @@ def create_deletion_preview(
 @router.get("/{request_id}/preview")
 def retrieve_deletion_preview(
     request_id: str,
-    current_user=Depends(require_admin),
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR", "VIEWER")),
 ):
     plan = get_deletion_plan(request_id)
 
@@ -55,7 +55,7 @@ def retrieve_deletion_preview(
 def run_deletion(
     request_id: str,
     dry_run: bool = True,
-    current_user=Depends(require_admin),
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR")),
 ):
     if dry_run is not True:
         raise HTTPException(
@@ -81,22 +81,35 @@ def run_deletion(
 def run_permanent_deletion(
     request_id: str,
     confirm_permanent: bool = False,
-    current_user=Depends(require_admin),
+    current_user=Depends(require_roles("ADMIN", "REVIEWER")),
 ):
-    raise HTTPException(
-        status_code=503,
-        detail=(
-            "Permanent deletion is temporarily disabled. "
-            "Execution recovery and audit consistency "
-            "must be implemented first."
-        ),
+    if confirm_permanent is not True:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Permanent deletion requires explicit confirmation: "
+                "pass confirm_permanent=true after reviewing the dry-run preview."
+            ),
+        )
+
+    result, error = execute_deletion(
+        request_id=request_id,
+        dry_run=False,
     )
+
+    if error:
+        raise HTTPException(status_code=400, detail=error)
+
+    return {
+        "message": "Permanent deletion executed and committed atomically.",
+        "data": result,
+    }
 
 
 @router.get("/{request_id}/execution")
 def retrieve_execution(
     request_id: str,
-    current_user=Depends(require_admin),
+    current_user=Depends(require_roles("ADMIN", "REVIEWER", "OPERATOR", "VIEWER")),
 ):
     result = get_execution(request_id)
 

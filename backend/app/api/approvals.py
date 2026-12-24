@@ -29,12 +29,14 @@ def submit_approval(
     if error:
         if error == "Request not found":
             status_code = 404
+        elif error.startswith("FORBIDDEN:"):
+            status_code = 403
         else:
             status_code = 400
 
         raise HTTPException(
             status_code=status_code,
-            detail=error
+            detail=error.removeprefix("FORBIDDEN: ").strip(),
         )
 
     return {

@@ -1,10 +1,26 @@
 .venv/
 __pycache__/
 *.pyc
-.env
+node_modules/
+.next/
 data_map.json
+
+# Environment secrets (never commit!)
+.env
+.env.*
+*.env
+!.env.example
+!backend/.env.example
+
+# Internal docs & pitch materials (keep local / private)
+docs/
+project_docs/
+
+# Stale nested folder
+/Lethexa/
 
 # LETHEXA local backups and temporary files
 backups/
 *.pre-auth-backup
 *.pre-discovery-backup
+*.backup

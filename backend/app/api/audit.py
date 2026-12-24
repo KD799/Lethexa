@@ -1,5 +1,6 @@
 
-from fastapi import APIRouter, Depends
+import os
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.security import require_admin
@@ -8,6 +9,7 @@ from app.services.audit_logger import (
     record_audit_event,
     get_audit_events,
     verify_audit_chain,
+    anchor_audit_root_to_s3,
 )
 
 router = APIRouter(
@@ -63,3 +65,22 @@ def check_audit_integrity(
         "integrity": "valid" if is_valid else "tampered",
         "verified": is_valid,
     }
+
+
+@router.post("/anchor")
+def anchor_audit_root(
+    current_user=Depends(require_admin),
+):
+    bucket = os.getenv("AUDIT_ANCHOR_BUCKET")
+    if not bucket:
+        raise HTTPException(
+            status_code=400,
+            detail="AUDIT_ANCHOR_BUCKET is not configured",
+        )
+    use_lock = os.getenv("AUDIT_ANCHOR_OBJECT_LOCK", "false").lower() == "true"
+    try:
+        return anchor_audit_root_to_s3(bucket_name=bucket, use_object_lock=use_lock)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+    except Exception as err:
+        raise HTTPException(status_code=500, detail=f"Audit anchor failed: {err}")

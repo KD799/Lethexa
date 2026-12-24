@@ -203,3 +203,55 @@ def test_tampering() -> bool:
 
     except Exception:
         return False
+
+
+def anchor_audit_root_to_s3(
+    bucket_name: str,
+    s3_client=None,
+    object_lock_days: int = 365,
+    use_object_lock: bool = False,
+) -> dict:
+    """
+    Export the latest SHA-256 audit chain root hash to immutable S3 storage
+    (S3 Object Lock in Compliance Mode when enabled).
+    """
+    import os
+    from datetime import timedelta
+
+    events = _get_all_events()
+    if not events:
+        raise ValueError("No audit events available to anchor")
+
+    if not _verify_events(events):
+        raise RuntimeError("Audit chain integrity check failed; refusing to anchor")
+
+    latest = events[-1]
+    now = datetime.now(timezone.utc)
+    payload = {
+        "anchored_at": now.isoformat(),
+        "total_events": len(events),
+        "latest_event_id": latest.get("event_id"),
+        "root_hash": latest.get("event_hash"),
+    }
+    body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    key = f"audit-anchors/{now.strftime('%Y-%m-%d')}/{latest.get('event_hash')}.json"
+
+    if s3_client is None:
+        import boto3
+        s3_client = boto3.client(
+            "s3",
+            region_name=os.getenv("AWS_REGION", "ap-south-1"),
+        )
+
+    put_kwargs = {
+        "Bucket": bucket_name,
+        "Key": key,
+        "Body": body,
+        "ContentType": "application/json",
+    }
+    if use_object_lock:
+        put_kwargs["ObjectLockMode"] = "COMPLIANCE"
+        put_kwargs["ObjectLockRetainUntilDate"] = now + timedelta(days=object_lock_days)
+
+    s3_client.put_object(**put_kwargs)
+    return {**payload, "bucket": bucket_name, "key": key, "object_lock": use_object_lock}
