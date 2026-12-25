@@ -12,6 +12,11 @@ from app.core.security import require_admin, require_roles
 from app.database import get_app_connection
 from app.services.audit_logger import record_audit_event
 from app.services.scan_history import persist_scan_run
+from app.connectors.mongo_connector import (
+    locate_mongo_subject,
+    probe_mongo_read_only,
+    scan_mongo_database,
+)
 
 router = APIRouter(prefix="/sources", tags=["Data Sources & Connections"])
 
@@ -131,7 +136,7 @@ def probe_postgres_read_only(
 
 class SourceCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=128)
-    source_type: str = Field(default="POSTGRES", pattern="^(POSTGRES|PGVECTOR|S3)$")
+    source_type: str = Field(default="POSTGRES", pattern="^(POSTGRES|PGVECTOR|S3|MONGODB)$")
     host: str = Field(default="127.0.0.1", max_length=255)
     port: int = Field(default=5432, ge=1, le=65535)
     db_name: str = Field(default="", max_length=128)
@@ -141,7 +146,7 @@ class SourceCreateRequest(BaseModel):
 
 class SourceUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=128)
-    source_type: str | None = Field(default=None, pattern="^(POSTGRES|PGVECTOR|S3)$")
+    source_type: str | None = Field(default=None, pattern="^(POSTGRES|PGVECTOR|S3|MONGODB)$")
     host: str | None = Field(default=None, max_length=255)
     port: int | None = Field(default=None, ge=1, le=65535)
     db_name: str | None = Field(default=None, max_length=128)
@@ -274,13 +279,22 @@ def test_source(source_id: str, current_user=Depends(require_roles("ADMIN", "REV
 
     try:
         password = decrypt_secret(src["ro_password_enc"])
-        probe = probe_postgres_read_only(
-            host=src["host"],
-            port=int(src["port"]),
-            dbname=src["db_name"],
-            user=src["ro_username"],
-            password=password,
-        )
+        if src["source_type"] == "MONGODB":
+            probe = probe_mongo_read_only(
+                host=src["host"],
+                port=int(src["port"]),
+                dbname=src["db_name"],
+                user=src["ro_username"],
+                password=password,
+            )
+        else:
+            probe = probe_postgres_read_only(
+                host=src["host"],
+                port=int(src["port"]),
+                dbname=src["db_name"],
+                user=src["ro_username"],
+                password=password,
+            )
     except Exception as err:
         raise HTTPException(status_code=400, detail=f"Connection failed: {err}")
 
@@ -352,6 +366,77 @@ def scan_registered_source(source_id: str, current_user=Depends(require_roles("A
 
     start = time.perf_counter()
     password = decrypt_secret(src["ro_password_enc"])
+
+    if src["source_type"] == "MONGODB":
+        try:
+            probe = probe_mongo_read_only(
+                host=src["host"],
+                port=int(src["port"]),
+                dbname=src["db_name"],
+                user=src["ro_username"],
+                password=password,
+            )
+            if not probe["read_only_verified"]:
+                raise HTTPException(status_code=403, detail="MongoDB read-only access could not be verified.")
+            tables_scanned, columns_scanned, findings_payload = scan_mongo_database(
+                host=src["host"],
+                port=int(src["port"]),
+                dbname=src["db_name"],
+                user=src["ro_username"],
+                password=password,
+                sample_size=100,
+            )
+            flagged_columns = len({(f["table"], f["column"]) for f in findings_payload})
+        except HTTPException:
+            raise
+        except Exception as err:
+            raise HTTPException(status_code=400, detail=f"MongoDB PII scan failed: {err}")
+
+        duration = round(time.perf_counter() - start, 2)
+        scan_id = persist_scan_run(
+            source_id=source_id,
+            source_name=src["name"],
+            source_type="MONGODB",
+            org_id=current_user.get("org_id") if isinstance(current_user, dict) else None,
+            actor_email=current_user.get("email", "unknown") if isinstance(current_user, dict) else "unknown",
+            tables_scanned=tables_scanned,
+            columns_scanned=columns_scanned,
+            findings=findings_payload,
+            sample_size=100,
+            duration_seconds=duration,
+            read_only_verified=True,
+        )
+        try:
+            record_audit_event(
+                request_id=source_id,
+                action="DATA_SOURCE_PII_SCANNED",
+                actor=current_user["email"],
+                details={
+                    "source_name": src["name"],
+                    "source_type": "MONGODB",
+                    "scan_id": scan_id,
+                    "tables_scanned": tables_scanned,
+                    "columns_scanned": columns_scanned,
+                    "flagged_columns_count": flagged_columns,
+                },
+            )
+        except Exception:
+            pass
+        return {
+            "source_id": source_id,
+            "source_name": src["name"],
+            "scan_id": scan_id,
+            "scan_status": "completed",
+            "schema": src["db_name"],
+            "read_only_verified": True,
+            "tables_scanned": tables_scanned,
+            "columns_scanned": columns_scanned,
+            "findings_count": len(findings_payload),
+            "flagged_columns_count": flagged_columns,
+            "duration_seconds": duration,
+            "findings": findings_payload,
+        }
+
     config = PostgresConfig(
         host=src["host"],
         port=int(src["port"]),
@@ -475,6 +560,67 @@ def locate_subject_in_source(
 
     start = time.perf_counter()
     password = decrypt_secret(src["ro_password_enc"])
+
+    if src["source_type"] == "MONGODB":
+        try:
+            probe = probe_mongo_read_only(
+                host=src["host"],
+                port=int(src["port"]),
+                dbname=src["db_name"],
+                user=src["ro_username"],
+                password=password,
+            )
+            if not probe["read_only_verified"]:
+                raise HTTPException(status_code=403, detail="MongoDB read-only access could not be verified.")
+            tables_scanned, columns_scanned, findings_payload, matches = locate_mongo_subject(
+                host=src["host"],
+                port=int(src["port"]),
+                dbname=src["db_name"],
+                user=src["ro_username"],
+                password=password,
+                identifier=payload.identifier.strip(),
+            )
+            flagged_columns = len({(f["table"], f["column"]) for f in findings_payload})
+            total_rows = sum(m["match_count"] for m in matches)
+            columns_searched = flagged_columns
+        except HTTPException:
+            raise
+        except Exception as err:
+            raise HTTPException(status_code=400, detail=f"MongoDB locate failed: {err}")
+
+        try:
+            record_audit_event(
+                request_id=payload.request_id or source_id,
+                action="DSR_SUBJECT_LOCATED",
+                actor=current_user["email"],
+                details={
+                    "source_name": src["name"],
+                    "source_type": "MONGODB",
+                    "tables_scanned": tables_scanned,
+                    "columns_searched": columns_searched,
+                    "total_matching_rows": total_rows,
+                },
+            )
+        except Exception:
+            pass
+        return {
+            "source_id": source_id,
+            "source_name": src["name"],
+            "request_id": payload.request_id,
+            "scan_status": "completed",
+            "schema": src["db_name"],
+            "read_only_verified": True,
+            "tables_scanned": tables_scanned,
+            "columns_scanned": columns_scanned,
+            "findings_count": len(findings_payload),
+            "flagged_columns_count": flagged_columns,
+            "columns_searched": columns_searched,
+            "total_matching_rows": total_rows,
+            "duration_seconds": round(time.perf_counter() - start, 2),
+            "findings": findings_payload,
+            "matches": matches,
+        }
+
     config = PostgresConfig(
         host=src["host"],
         port=int(src["port"]),

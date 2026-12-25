@@ -1,7 +1,9 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Check, Clock3, Download, FileClock, Plus, ShieldAlert, ShieldCheck } from "lucide-react"
+import { Check, Clock3, Download, FileClock, Plus, Search, ShieldAlert, ShieldCheck } from "lucide-react"
+
+const COMPLETED_STATUSES = new Set(["executed", "certified", "completed", "rejected"])
 
 type LiveRequest = {
   request_id?: string
@@ -32,9 +34,16 @@ function getSlaBadge(createdAt?: string, slaDays = 30): { label: string; tone: "
   return { label: `${remaining}d left`, tone: "blue" }
 }
 
-export function DsrRequestsPanel() {
+export function DsrRequestsPanel({
+  onLocateDsr,
+}: {
+  onLocateDsr?: (requestId: string) => void
+} = {}) {
   const [rows, setRows] = useState<LiveRequest[]>([])
   const [loading, setLoading] = useState(true)
+  const [statusTab, setStatusTab] = useState<"active" | "completed" | "all">("active")
+  const [searchText, setSearchText] = useState("")
+  const [typeFilter, setTypeFilter] = useState<"all" | "deletion" | "access">("all")
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -43,7 +52,7 @@ export function DsrRequestsPanel() {
   // OTP Verification state (FR-06)
   const [verifyingId, setVerifyingId] = useState<string | null>(null)
   const [otpCode, setOtpCode] = useState("")
-  const [otpBusy, setOtpBusy] = useState(false)
+  const [otpBusyId, setOtpBusyId] = useState<string | null>(null)
 
   // Topological Dry-Run Preview state (FR-08)
   const [previewData, setPreviewData] = useState<{
@@ -105,7 +114,7 @@ export function DsrRequestsPanel() {
   }
 
   async function startOtp(requestId: string) {
-    setOtpBusy(true)
+    setOtpBusyId(requestId)
     setMessage(null)
     setError(null)
     try {
@@ -123,13 +132,13 @@ export function DsrRequestsPanel() {
         setMessage(data.message || "Verification OTP sent.")
       }
     } finally {
-      setOtpBusy(false)
+      setOtpBusyId(null)
     }
   }
 
   async function submitOtp(requestId: string) {
     if (!otpCode.trim()) return
-    setOtpBusy(true)
+    setOtpBusyId(requestId)
     setMessage(null)
     setError(null)
     try {
@@ -148,7 +157,7 @@ export function DsrRequestsPanel() {
         await loadRequests()
       }
     } finally {
-      setOtpBusy(false)
+      setOtpBusyId(null)
     }
   }
 
@@ -255,86 +264,270 @@ export function DsrRequestsPanel() {
         </form>
       )}
 
-      {verifyingId && (
-        <div className="panel" style={{ padding: 15, marginBottom: 14, display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
-          <label className="form-label" style={{ margin: 0, minWidth: 240 }}>
-            Enter OTP for {verifyingId.slice(0, 12)}…
-            <input value={otpCode} onChange={(e) => setOtpCode(e.target.value)} placeholder="6-digit OTP code" />
-          </label>
-          <button className="button button-primary" style={{ height: 35 }} disabled={otpBusy} onClick={() => void submitOtp(verifyingId)}>
-            Confirm OTP
-          </button>
-          <button className="button button-outline" style={{ height: 35 }} onClick={() => setVerifyingId(null)}>
-            Cancel
-          </button>
-        </div>
-      )}
+      {verifyingId && (() => {
+        const req = rows.find((item) => String(item.request_id || item.id || "") === verifyingId)
+        const customerUrl =
+          typeof window !== "undefined"
+            ? `${window.location.origin}/verify/${verifyingId}`
+            : `/verify/${verifyingId}`
+        return (
+          <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="otp-modal-title">
+            <div className="modal" style={{ width: "min(460px, 100%)", padding: 22 }}>
+              <div className="modal-head" style={{ marginBottom: 10 }}>
+                <h2 id="otp-modal-title" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <ShieldCheck size={18} color="#2563EB" /> OTP Sent to Customer
+                </h2>
+                <button className="icon-button" onClick={() => setVerifyingId(null)} aria-label="Close modal">✕</button>
+              </div>
+              <p className="modal-copy" style={{ marginBottom: 14 }}>
+                A 6-digit OTP was sent to <strong>{req?.email || "the customer"}</strong>
+                {req?.full_name ? <> (<strong>{req.full_name}</strong>)</> : null}.
+                Share the verification page link below so <strong>the customer</strong> can enter
+                their OTP and verify their identity directly.
+              </p>
+              <div
+                style={{
+                  background: "#EFF6FF",
+                  border: "1px solid #BFDBFE",
+                  borderRadius: 8,
+                  padding: "10px 12px",
+                  marginBottom: 14,
+                  fontSize: 11.5,
+                  color: "#1E3A8A",
+                  wordBreak: "break-all",
+                }}
+              >
+                <div style={{ fontSize: 10, fontWeight: 600, marginBottom: 4, color: "#2563EB" }}>
+                  CUSTOMER SELF-VERIFICATION LINK
+                </div>
+                <code>{customerUrl}</code>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="button button-outline"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(customerUrl)
+                    setMessage("Customer verification link copied to clipboard.")
+                  }}
+                >
+                  Copy Link
+                </button>
+                <a
+                  href={`/verify/${encodeURIComponent(verifyingId)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="button button-primary"
+                  style={{ textDecoration: "none" }}
+                >
+                  Open Customer Page →
+                </a>
+                <button
+                  type="button"
+                  className="button button-outline"
+                  onClick={() => {
+                    setVerifyingId(null)
+                    void loadRequests()
+                  }}
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {message && <div className="notice"><ShieldCheck size={15} /><span>{message}</span></div>}
       {error && <div className="notice amber-notice" style={{ marginLeft: 0, marginRight: 0 }}><ShieldAlert size={15} /><span>{error}</span></div>}
 
       <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Active Requests ({rows.length})</h2>
-            <p>Each deletion requires identity verification (OTP), dry-run preview, and independent Four-Eyes approval (403 self-approval block).</p>
-          </div>
-          <FileClock size={18} />
-        </div>
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>REQUEST ID</th>
-                <th>TYPE</th>
-                <th>STATUS</th>
-                <th>SLA (30D)</th>
-                <th>CREATED (UTC)</th>
-                <th>WORKFLOW ACTIONS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr><td colSpan={6} className="empty-state">Loading live DSR requests…</td></tr>
-              ) : rows.length === 0 ? (
-                <tr><td colSpan={6} className="empty-state">No DSR requests in lethexa_app yet. Click &quot;New DSR&quot; above to create one.</td></tr>
-              ) : (
-                rows.map((r) => {
-                  const id = String(r.request_id || r.id || "")
-                  const isDeletion = r.request_type === "deletion"
-                  const isReceived = r.status === "received"
-                  const sla = getSlaBadge(r.created_at, 30)
-                  return (
-                    <tr key={id}>
-                      <td><span className="request-id">{id.slice(0, 12)}…</span></td>
-                      <td><span className="badge badge-blue"><i />{r.request_type}</span></td>
-                      <td><span className={`badge ${r.status === "approved" || r.status === "verified" ? "badge-green" : "badge-amber"}`}><i />{r.status}</span></td>
-                      <td><span className={`badge badge-${sla.tone}`}><Clock3 size={10} /> {sla.label}</span></td>
-                      <td>{r.created_at ? String(r.created_at).replace("T", " ").slice(0, 19) : "—"}</td>
-                      <td>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          {isReceived && (
-                            <button className="button button-outline button-small" disabled={otpBusy} onClick={() => void startOtp(id)}>
-                              Verify OTP
-                            </button>
-                          )}
-                          {isDeletion && (
-                            <>
-                              <button className="button button-outline button-small" onClick={() => void triggerAction(id, "preview")}>Preview</button>
-                              <button className="button button-primary button-small" onClick={() => void triggerAction(id, "approve")}><Check size={12} /> Approve</button>
-                              <button className="button button-outline button-small" onClick={() => void triggerAction(id, "execute")}>Dry-Run</button>
-                            </>
-                          )}
-                          <button className="button button-outline button-small" onClick={() => void downloadPdf(id)}><Download size={12} /> PDF</button>
-                        </div>
-                      </td>
+        {(() => {
+          const sorted = [...rows].sort((a, b) => {
+            const ta = a.created_at ? new Date(a.created_at).getTime() : 0
+            const tb = b.created_at ? new Date(b.created_at).getTime() : 0
+            return tb - ta
+          })
+          const activeCount = sorted.filter((r) => !COMPLETED_STATUSES.has(String(r.status || "").toLowerCase())).length
+          const completedCount = sorted.filter((r) => COMPLETED_STATUSES.has(String(r.status || "").toLowerCase())).length
+          const q = searchText.trim().toLowerCase()
+          const filtered = sorted.filter((r) => {
+            const st = String(r.status || "").toLowerCase()
+            if (statusTab === "active" && COMPLETED_STATUSES.has(st)) return false
+            if (statusTab === "completed" && !COMPLETED_STATUSES.has(st)) return false
+            if (typeFilter !== "all" && r.request_type !== typeFilter) return false
+            if (q) {
+              const hay = `${r.request_id || r.id || ""} ${r.full_name || ""} ${r.email || ""}`.toLowerCase()
+              if (!hay.includes(q)) return false
+            }
+            return true
+          })
+
+          return (
+            <>
+              <div className="panel-head">
+                <div>
+                  <h2>
+                    {statusTab === "active" ? "Active Requests" : statusTab === "completed" ? "Completed Requests" : "All Requests"} ({filtered.length})
+                  </h2>
+                  <p>Each deletion requires identity verification (OTP), dry-run preview, and independent Four-Eyes approval (403 self-approval block).</p>
+                </div>
+                <FileClock size={18} />
+              </div>
+
+              <div className="table-toolbar" style={{ flexWrap: "wrap", justifyContent: "space-between", gap: 10 }}>
+                <div style={{ display: "inline-flex", gap: 4, background: "#F1F5F9", padding: 3, borderRadius: 8 }}>
+                  {([
+                    ["active", `Active (${activeCount})`],
+                    ["completed", `Completed (${completedCount})`],
+                    ["all", `All (${sorted.length})`],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={statusTab === key ? "button button-primary button-small" : "button button-ghost button-small"}
+                      style={{ minHeight: 28 }}
+                      onClick={() => setStatusTab(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <label className="search-box" style={{ minWidth: 210 }}>
+                    <Search size={14} />
+                    <input
+                      value={searchText}
+                      onChange={(e) => setSearchText(e.target.value)}
+                      placeholder="Search name, email, phone, ID…"
+                      aria-label="Search DSR requests"
+                    />
+                  </label>
+                  <select
+                    className="select-chip"
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value as "all" | "deletion" | "access")}
+                    aria-label="Filter by request type"
+                  >
+                    <option value="all">All types</option>
+                    <option value="deletion">Deletion</option>
+                    <option value="access">Access</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>REQUEST</th>
+                      <th>SUBJECT</th>
+                      <th>TYPE</th>
+                      <th>STATUS</th>
+                      <th>SLA</th>
+                      <th style={{ textAlign: "right" }}>NEXT ACTION</th>
                     </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      <tr><td colSpan={6} className="empty-state">Loading live DSR requests…</td></tr>
+                    ) : filtered.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="empty-state">
+                          {rows.length === 0
+                            ? 'No DSR requests in lethexa_app yet. Click "New DSR" above to create one.'
+                            : `No ${statusTab === "all" ? "" : statusTab + " "}DSR requests match your filters.`}
+                        </td>
+                      </tr>
+                    ) : (
+                      filtered.map((r) => {
+                        const id = String(r.request_id || r.id || "")
+                        const st = String(r.status || "received").toLowerCase()
+                        const isDeletion = r.request_type === "deletion"
+                        const isCompleted = COMPLETED_STATUSES.has(st)
+                        const sla = getSlaBadge(r.created_at, 30)
+                        const createdShort = r.created_at ? String(r.created_at).slice(0, 10) : "—"
+                        return (
+                          <tr key={id}>
+                            <td>
+                              <span className="request-id" style={{ display: "block" }}>{id.slice(0, 8)}…</span>
+                              <span style={{ fontSize: 10, color: "#64748B" }}>{createdShort}</span>
+                            </td>
+                            <td>
+                              <strong>{r.full_name || "Subject"}</strong>
+                              <div style={{ fontSize: 10.5, color: "#64748B" }}>{r.email || "—"}</div>
+                            </td>
+                            <td><span className="badge badge-blue"><i />{r.request_type}</span></td>
+                            <td>
+                              <span className={`badge ${st === "approved" || st === "verified" || st === "executed" || st === "certified" ? "badge-green" : "badge-amber"}`}>
+                                <i />{st}
+                              </span>
+                            </td>
+                            <td><span className={`badge badge-${sla.tone}`}><Clock3 size={10} /> {sla.label}</span></td>
+                            <td style={{ textAlign: "right" }}>
+                              <div style={{ display: "inline-flex", gap: 6, flexWrap: "nowrap", alignItems: "center", justifyContent: "flex-end" }}>
+                                {onLocateDsr && !isCompleted && (
+                                  <button
+                                    className={st === "received" ? "button button-primary button-small" : "button button-outline button-small"}
+                                    style={{ whiteSpace: "nowrap" }}
+                                    onClick={() => onLocateDsr(id)}
+                                    title="Step 1: Search connected databases for this subject (metadata only)"
+                                  >
+                                    <Search size={12} /> Locate
+                                  </button>
+                                )}
+                                {st === "received" && (
+                                  <button
+                                    className="button button-outline button-small"
+                                    style={{ whiteSpace: "nowrap" }}
+                                    disabled={otpBusyId === id}
+                                    onClick={() => void startOtp(id)}
+                                    title="Step 2: Send 6-digit OTP and verify customer identity"
+                                  >
+                                    {otpBusyId === id ? "Sending…" : "Send OTP Link"}
+                                  </button>
+                                )}
+                                {isDeletion && st === "verified" && (
+                                  <button className="button button-outline button-small" style={{ whiteSpace: "nowrap" }} onClick={() => void triggerAction(id, "preview")}>
+                                    Preview
+                                  </button>
+                                )}
+                                {isDeletion && st === "located" && (
+                                  <>
+                                    <button className="button button-outline button-small" style={{ whiteSpace: "nowrap" }} onClick={() => void triggerAction(id, "preview")}>
+                                      Preview
+                                    </button>
+                                    <button className="button button-primary button-small" style={{ whiteSpace: "nowrap" }} onClick={() => void triggerAction(id, "approve")}>
+                                      <Check size={12} /> Approve
+                                    </button>
+                                  </>
+                                )}
+                                {isDeletion && st === "approved" && (
+                                  <button className="button button-primary button-small" style={{ whiteSpace: "nowrap" }} onClick={() => void triggerAction(id, "execute")}>
+                                    Dry-Run
+                                  </button>
+                                )}
+                                <button
+                                  className="button button-outline button-small"
+                                  style={{ whiteSpace: "nowrap" }}
+                                  onClick={() => void downloadPdf(id)}
+                                  title="Download PDF Evidence Report"
+                                >
+                                  <Download size={12} /> PDF
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )
+        })()}
       </section>
 
       {previewData && (

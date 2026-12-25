@@ -42,9 +42,13 @@ def start_verification(request_id: str):
             status_code=400,
             detail=str(error),
         )
+    import os
+
+    frontend_base = os.getenv("LETHEXA_FRONTEND_URL", "http://localhost:3000").rstrip("/")
     return {
         "message": "Verification code sent to the registered email address",
         "request_id": request_id,
+        "verify_url": f"{frontend_base}/verify/{request_id}",
         "expires_in_minutes": 5,
     }
 

@@ -6,7 +6,7 @@ import { CheckCircle2, Database, Pencil, Plug, Plus, ShieldAlert, ShieldCheck, T
 type DataSource = {
   source_id: string
   name: string
-  source_type: "POSTGRES" | "PGVECTOR" | "S3"
+  source_type: "POSTGRES" | "PGVECTOR" | "S3" | "MONGODB"
   host: string
   port: number
   db_name: string
@@ -159,7 +159,7 @@ export function DataSourcesPanel() {
         <div>
           <div className="eyebrow">DATA INTELLIGENCE</div>
           <h1>Data Sources &amp; Connections</h1>
-          <p>Register read-only PostgreSQL, pgvector, and S3 connectors with Fernet-encrypted credentials and QA-01 write-block probes.</p>
+          <p>Register read-only PostgreSQL, pgvector, MongoDB, and S3 connectors with Fernet-encrypted credentials and QA-01 write-block probes.</p>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <button className="button button-outline" onClick={() => void loadSources()}>Refresh</button>
@@ -174,9 +174,17 @@ export function DataSourcesPanel() {
           <div style={{ display: "grid", gridTemplateColumns: "1.4fr 140px 1fr 90px", gap: 10, marginBottom: 10 }}>
             <label className="form-label" style={{ margin: 0 }}>Connection Name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             <label className="form-label" style={{ margin: 0 }}>Type
-              <select value={form.source_type} onChange={(e) => setForm({ ...form, source_type: e.target.value })}>
+              <select
+                value={form.source_type}
+                onChange={(e) => {
+                  const nextType = e.target.value
+                  const nextPort = nextType === "MONGODB" ? 27017 : nextType === "S3" ? 443 : 5432
+                  setForm({ ...form, source_type: nextType, port: nextPort })
+                }}
+              >
                 <option value="POSTGRES">POSTGRES</option>
                 <option value="PGVECTOR">PGVECTOR</option>
+                <option value="MONGODB">MONGODB</option>
                 <option value="S3">S3</option>
               </select>
             </label>

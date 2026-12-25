@@ -107,10 +107,16 @@ def generate_otp(request_id: str):
             **verification_data,
         },
     )
+    import os
+
+    frontend_base = os.getenv("LETHEXA_FRONTEND_URL", "http://localhost:3000").rstrip("/")
+    verify_url = f"{frontend_base}/verify/{request_id}"
+
     try:
         send_otp_email(
             request_record["email"],
             code,
+            verify_url=verify_url,
         )
     except EmailDeliveryError:
         set_verification_status(

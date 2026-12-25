@@ -8,7 +8,7 @@
 
 **Self-hostable privacy engineering infrastructure built for India's DPDP Act 2023 (Rules 2025) and EU GDPR.**
 
-[![Backend Tests](https://img.shields.io/badge/backend%20tests-45%20passed-00A8FF?style=flat-square)](#verified-metrics--release-gates)
+[![Backend Tests](https://img.shields.io/badge/backend%20tests-48%20passed-00A8FF?style=flat-square)](#verified-metrics--release-gates)
 [![Detector Tests](https://img.shields.io/badge/detector%20tests-101%20passed-00D4FF?style=flat-square)](#verified-metrics--release-gates)
 [![Synthetic Benchmark](https://img.shields.io/badge/PII%20precision%20%2F%20recall-100%25%20%2F%20100%25-10B981?style=flat-square)](#detector-accuracy--threshold-sensitivity)
 [![Stack](https://img.shields.io/badge/stack-FastAPI%20%7C%20Next.js%20%7C%20PostgreSQL%20%7C%20pgvector-050D1F?style=flat-square)](#tech-stack)
@@ -84,7 +84,7 @@ All metrics below are generated from synthetic test datasets (zero real customer
 | Column Precision *(synthetic, 62 cols)* | ≥ 90.0% | **100.0%** | `python -m detectors.accuracy_check` |
 | Column Recall *(synthetic, 62 cols)* | ≥ 85.0% | **100.0%** | `python -m detectors.accuracy_check` |
 | Detector Unit & Boundary Tests | 100% pass | **101 passed, 1 xfailed** | `pytest detectors/tests -q` |
-| Backend API & Chaos Rollback Tests | 100% pass | **45 passed** | `pytest backend/tests -q` |
+| Backend API, MongoDB & Chaos Rollback Tests | 100% pass | **48 passed** | `pytest backend/tests -q` |
 | Zero-Raw-PII Gate *(scanning & audit tables)* | 0 hits | **PASS (0 hits / 40 rows)** | `python backend/scripts/check_zero_raw_pii.py` |
 | Audit Chain Integrity & Tamper Detection | 100% detect | **PASS (18/18 valid, 4/4 caught)** | `python backend/scripts/check_audit_chain.py` |
 | Live `pgvector` Erasure & Canary Probe | 0 residual hits | **Verified live on Supabase** | UI → **AI / RAG** (`FR-13`) |
@@ -137,7 +137,7 @@ Measured on a deterministic synthetic dataset (`seed 2026`, `200` customers, `10
 
 - **Backend:** Python, FastAPI, Pydantic v2, `psycopg` v3, Cryptography (Fernet + HMAC-SHA256), ReportLab (PDF), `pytest`
 - **Frontend:** Next.js (App Router), React, TypeScript, custom design system
-- **Databases & AI:** PostgreSQL 16/17, **Supabase** (`pgvector` 384-dim embeddings, RLS-aware policies)
+- **Databases & AI:** PostgreSQL 16/17, **Supabase** (`pgvector` 384-dim embeddings, RLS-aware policies), **MongoDB** (read-only `pymongo` connector with write-block probe)
 - **Storage & Infra:** AWS S3 connector (read-only scanning + Object Lock anchoring), Docker Compose, GitHub Actions CI
 
 ---
@@ -150,12 +150,12 @@ Lethexa/
 │   ├── app/
 │   │   ├── api/            # auth, orgs, sources, discovery, requests, approvals,
 │   │   │                   # deletion, rag, compliance, audit, reports, webhooks
-│   │   ├── connectors/     # executor, dependency graph, pgvector, S3
+│   │   ├── connectors/     # executor, dependency graph, pgvector, MongoDB, S3
 │   │   ├── core/           # config, security (RBAC), crypto (HMAC-SHA256)
 │   │   ├── schemas/        # Pydantic models (incl. GDPR / DPDP jurisdiction)
 │   │   └── services/       # deletion_plan, deletion_execution, rag_probe,
 │   │                       # report_generator, audit_logger, retention_breach, scan_history
-│   ├── migrations/         # 001_initial_schema.sql → 009_pii_scan_history.sql
+│   ├── migrations/         # 001_initial_schema.sql → 010_add_mongodb_source_type.sql
 │   ├── scripts/            # check_zero_raw_pii.py, check_audit_chain.py
 │   └── tests/              # API, RBAC, FR-10 rollback chaos, FR-13 RAG erase, compliance
 ├── connectors/             # Read-only PostgreSQL & S3 connectors + smoke tests
@@ -226,6 +226,10 @@ We prefer engineering transparency over hype:
 - [x] Multi-tenant organizations, subscription tiers, OTP-verified onboarding
 - [x] Live Supabase `pgvector` retrieval, `QA-09` canary probe, and scoped atomic vector erasure
 - [x] Keyed `HMAC-SHA256` hashing, Rule 8(3) retention warnings, `partially_completed` S3 reporting
+- [x] Read-only **MongoDB** connector (`MONGODB`) with `QA-01` write-block probe & field-level discovery
+- [x] Live dashboard metrics across **Overview**, **PII discovery**, and **Data map**
+- [x] Clean DSR queue (`Active` / `Completed` / `All`, search, single-row workflow actions, `Locate` shortcut)
+- [x] Public **customer self-service OTP verification** page (`/verify/[requestId]`) emailed directly to the subject
 - [ ] Automated S3 object deletion & distributed retry queue
 - [ ] Field-level encryption at rest for `dsr_requests` intake identifiers
 - [ ] Real dense embeddings for semantic `pgvector` probes (replacing offline deterministic vectors)

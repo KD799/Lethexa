@@ -13,7 +13,7 @@ class EmailDeliveryError(Exception):
     pass
 
 
-def send_otp_email(recipient: str, otp: str):
+def send_otp_email(recipient: str, otp: str, verify_url: str | None = None):
     host = os.getenv("SMTP_HOST", "smtp.gmail.com")
     port = int(os.getenv("SMTP_PORT", "587"))
     username = os.getenv("SMTP_USERNAME", "").strip()
@@ -30,6 +30,12 @@ def send_otp_email(recipient: str, otp: str):
     message["From"] = sender
     message["To"] = recipient
 
+    link_block = (
+        f"\nEnter this code on your secure verification page:\n{verify_url}\n"
+        if verify_url
+        else ""
+    )
+
     message.set_content(
         f"""
 Hello,
@@ -37,7 +43,7 @@ Hello,
 Your Lethexa identity verification code is:
 
 {otp}
-
+{link_block}
 This code expires in 5 minutes.
 
 Do not share this code with anyone.
