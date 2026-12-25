@@ -8,14 +8,19 @@ load_dotenv()
 
 def get_source_connection():
     try:
-        connection = psycopg.connect(
-            host=os.getenv("SOURCE_HOST"),
-            port=os.getenv("SOURCE_PORT", "5432"),
-            dbname=os.getenv("SOURCE_DB"),
-            user=os.getenv("SOURCE_READER_USER"),
-            password=os.getenv("SOURCE_READER_PASSWORD"),
-            connect_timeout=5
-        )
+        host = (os.getenv("SOURCE_HOST") or "").strip()
+        is_local = host.lower() in {"127.0.0.1", "localhost", "::1", "source-db"}
+        kwargs = {
+            "host": host,
+            "port": os.getenv("SOURCE_PORT", "5432"),
+            "dbname": os.getenv("SOURCE_DB"),
+            "user": os.getenv("SOURCE_READER_USER"),
+            "password": os.getenv("SOURCE_READER_PASSWORD"),
+            "connect_timeout": 10,
+        }
+        if not is_local:
+            kwargs["sslmode"] = os.getenv("SOURCE_SSLMODE", "require")
+        connection = psycopg.connect(**kwargs)
         return connection
 
     except psycopg.Error as error:

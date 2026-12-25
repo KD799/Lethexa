@@ -1,7 +1,9 @@
 
 import logging
+import os
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import get_app_connection
 
@@ -34,6 +36,22 @@ app = FastAPI(
     title="PII Discovery & DSR Orchestrator",
     description="Backend system for privacy requests and PII discovery",
     version="1.0.0",
+)
+
+# CORS: read comma-separated origins from CORS_ORIGINS, allow Vercel previews + local dev
+_cors_raw = os.getenv("CORS_ORIGINS", "")
+_cors_origins = [o.strip().rstrip("/") for o in _cors_raw.split(",") if o.strip()]
+for _local in ("http://localhost:3000", "http://127.0.0.1:3000"):
+    if _local not in _cors_origins:
+        _cors_origins.append(_local)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_origin_regex=r"^https://[a-zA-Z0-9-]+\.vercel\.app$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
