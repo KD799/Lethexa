@@ -190,7 +190,7 @@ npm install
 # Ensure .env.local contains: LETHEXA_API_URL=http://127.0.0.1:8000
 npm run dev
 ```
-Open **http://localhost:3000**.
+Open **[http://localhost:3000](https://lethexa-ten.vercel.app/)**.
 
 ### 3. Run Release Gates & Tests
 ```powershell
